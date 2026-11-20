@@ -1191,16 +1191,17 @@ tree_dt_fr[, C13 := NULL]
 
 ## Dcast
 tree_dt_fr = data.table::dcast(data = tree_dt_fr, formula = IDP + A + XL + YL ~ VISITE,
-	value.var = c("dbh_m", "HTOT", "DATEPOINT"))
+	value.var = c("speciesName_sci", "dbh_m", "HTOT", "DATEPOINT"))
 
 ## Clean and rename
 # Remove HTOT_2, as tree height is never remeasured
 tree_dt_fr[, all(is.na(HTOT_2))]
 tree_dt_fr[, HTOT_2 := NULL]
+tree_dt_fr[, speciesName_sci_2 := NULL]
 
 # Rename
-setnames(tree_dt_fr, old = c("IDP", "A", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
-	new = c("plot_id", "tree_id", "tree_height_m_1", "census_1", "census_2"))
+setnames(tree_dt_fr, old = c("IDP", "A", "speciesName_sci_1", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
+	new = c("plot_id", "tree_id", "speciesName_sci", "tree_height_m_1", "census_1", "census_2"))
 ```
 
 ### Coordinates
