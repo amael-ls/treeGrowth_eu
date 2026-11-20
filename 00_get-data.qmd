@@ -1086,9 +1086,6 @@ Variables are often changing, some are added, others can be removed. Among the v
 
 ```{r}
 #| output: false
-# zozo = copy(tree_dt_fr)
-# tree_dt_fr = copy(zozo)
-
 #### Filtering the data
 ## Removing NAs in circumference
 tree_dt_fr = tree_dt_fr[!is.na(C13)]
@@ -1102,30 +1099,30 @@ living_trees = tree_dt_fr[VEGET5 == 0, .(IDP, A)] |>
 
 setkey(tree_dt_fr, IDP, A)
 
-tt = tree_dt_fr[living_trees]
+tree_dt_fr = tree_dt_fr[living_trees]
 
 ## Keep only trees with a crown (to expect a normal growth)
 # Using variable FORME, campaigns < 2014
-tt[(CAMPAGNE < 2014) & (CSA %in% c(1, 2, 3, 5)), .N, by = FORME] # FORME always provided, campagne > 2007 by default
-tt = tt[(FORME %in% c(1, 2)) | (FORME == "")]
+tree_dt_fr[(CAMPAGNE < 2014) & (CSA %in% c(1, 2, 3, 5)), .N, by = FORME] # FORME always provided, campagne > 2007 by default
+tree_dt_fr = tree_dt_fr[(FORME %in% c(1, 2)) | (FORME == "")]
 
 # Using TETARD
-tt[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1), .N, by = TETARD] # TETARD always provided at first census
-rm_trees = tt[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1) & (TETARD == 1), .(IDP, A)] |>
+tree_dt_fr[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1), .N, by = TETARD] # TETARD always provided at first census
+rm_trees = tree_dt_fr[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1) & (TETARD == 1), .(IDP, A)] |>
 	unique()
 
-tt = tt[!rm_trees]
+tree_dt_fr = tree_dt_fr[!rm_trees]
 
 ## Keep trees with circumference measured at breast height (1.30 m), variable from 2016
-tt[(CAMPAGNE > 2015) & (VISITE == 1), .N, by = MES_C13] # Always provided
-rm_trees = tt[(CAMPAGNE > 2015) & (VISITE == 1) & (MES_C13 != 1), .(IDP, A)] |>
+tree_dt_fr[(CAMPAGNE > 2015) & (VISITE == 1), .N, by = MES_C13] # Always provided
+rm_trees = tree_dt_fr[(CAMPAGNE > 2015) & (VISITE == 1) & (MES_C13 != 1), .(IDP, A)] |>
 	unique()
 
-tt = tt[!rm_trees]
+tree_dt_fr = tree_dt_fr[!rm_trees]
 
 ## Keep trees that still have two records after all this filtering
-tt[, n_measure := .N, by = .(IDP, A)]
-tt = tt[n_measure == 2]
-tt[, n_measure := NULL]
+tree_dt_fr[, n_measure := .N, by = .(IDP, A)]
+tree_dt_fr = tree_dt_fr[n_measure == 2]
+tree_dt_fr[, n_measure := NULL]
 ```
 
