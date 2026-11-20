@@ -966,6 +966,7 @@ axis(2, las = 1)
 The French data are available for direct download on the French NFI [webpage](https://inventaire-forestier.ign.fr/dataifn/). However, I decided to use curl to download the dataset, in order to keep a trace.
 
 ```{r}
+#| results: hold
 #### Download & load French NFI data
 ## Common variables for Frenchs' requests
 orig_folder = "french_nfi/"
@@ -1020,6 +1021,36 @@ coords = fread(paste0(data_path_orig, orig_folder, "PLACETTE.csv"))
 I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`).
 
 ```{r}
+#### Select columns of interest...
+## ...of coords
+keep_cols = c("CAMPAGNE", "IDP", "XL", "YL", "DATEPOINT", "VISITE", "CSA")
+
+if (any(keep_cols %notin% colnames(coords)))
+	stop(paste0("Some columns are missingin <", data_path_orig, orig_folder, "PLACETTE.csv>"))
+
+coords = coords[, ..keep_cols]
+
+## ...of species scientific names
+keep_cols = c("code", "speciesName_sci")
+
+if (any(keep_cols %notin% colnames(species_dt_fr)))
+	stop(paste0("Some columns are missingin <", data_path_orig, orig_folder, "espar-cdref13.csv>"))
+
+species_dt_fr = species_dt_fr[, ..keep_cols] |> setorder(speciesName_sci)
+
+## ...of tree_dt_fr
+keep_cols = c("CAMPAGNE", "IDP", "A", "ESPAR", "VEGET", "VEGET5", "ORI", "TIGE",
+	"FORME", "TETARD", "ACCI", "C13", "MES_C13", "HTOT")
+
+if (any(keep_cols %notin% colnames(tree_dt_fr)))
+	stop(paste0("Some columns are missingin <", data_path_orig, orig_folder, "ARBRE.csv>"))
+
+tree_dt_fr = tree_dt_fr[, ..keep_cols]
+
+#### Merging and changing names
+tree_dt_fr = tree_dt_fr |>
+	merge.data.table(y = coords, by = c("CAMPAGNE", "IDP"), all.x = TRUE) |>
+	merge.data.table(y = species_dt_fr, by.x = "ESPAR", by.y = "code", all.x = TRUE)
 
 ```
 
@@ -1040,86 +1071,61 @@ where `0` is the code to represenet standing living tree, as you will get an emp
 
 :::
 
-
 ::: {.callout-caution}
 
 ## Variable temporality
 
 Variables are often changing, some are added, others can be removed. Among the variables I used to filter the data, some evolved, such as:
 
-- `MES_C13`, started in 2016, so it is `NA` before. Up to 2018 (included), it was only measured for `VEGET = 0`, and then taken for all the trees.
-- `FORME`, which lasted between 2005 and 2013, was taken only for trees with a seed origin (and not sprouting), alive or damaged and in forest (not in poplars) for 2005 and 2006. Then
+- `MES_C13`: started in 2016, so it is `NA` before. Up to 2018 (included), it was only measured for `VEGET = 0`, and then taken for all the trees.
+- `FORME`: lasted between 2005 and 2013. For 2005 and 2006, it was taken only for trees with a seed origin (*i.e.,* `ORI = 1`), alive or damaged (*i.e.,* for `VEGET = 0 or Z`) and in forests other than poplar groves (*i.e.,* for `CSA = 1 or 3`). Then, from 2007 and up to 2013, it was taken for forests including poplar groves (*i.e.,* for `CSA = 1,2, 3, or 5`), regardless of the origin (*i.e.,* `ORI = 0, 1, or 2`), but only for standing living trees (*i.e.,* for `VEGET = 0`).
+- `TETARD`: Replaces `FORME` from 2014 and up to 2018 and takes the value 1 for pollarded trees. Nothing has replaced this variable after 2018, so there are potential pollarded trees, although it is quite rare to meet them in forests!
+- `ACCI`: This variable should always be measured for trees with `VEGET = 0`. However, there are `{r} tree_dt_fr[is.na(ACCI) & (VEGET == 0), .N]` trees for which it is `NA` despite `VEGET = 0`. These individuals are mostly from 2005 and 2006, *i.e.,* the first campaigns, and after 2013 there is no NAs anymore. Having no information (and enough data!), I decided to remove these trees, even though trees with an accident are quite rare (less than 3% occurence among living trees), *i.e.,* most NAs are likely non-accidented trees. Note that at the second visit, `ACCI` seems to not be recorded.
 
 :::
 
-
 ```{r}
+#| output: false
+# zozo = copy(tree_dt_fr)
+# tree_dt_fr = copy(zozo)
+
 #### Filtering the data
 ## Removing NAs in circumference
 tree_dt_fr = tree_dt_fr[!is.na(C13)]
+
+## Keep non-accidented trees (not that ACCI is not taken at the second census => keep VEGET5 == 0)
+tree_dt_fr = tree_dt_fr[(!is.na(ACCI) & (VEGET == 0)) | (VEGET5 == 0), ]
 
 ## List living trees at the second census
 living_trees = tree_dt_fr[VEGET5 == 0, .(IDP, A)] |>
 	unique()
 
+setkey(tree_dt_fr, IDP, A)
+
 tt = tree_dt_fr[living_trees]
 
-tt[CAMPAGNE < 2013, .N, by = FORME]
-ww = tt[(CAMPAGNE < 2014),]
-ww[FORME == "", .(CAMPAGNE, IDP, A, ESPAR, VEGET, VEGET5)]
+## Keep only trees with a crown (to expect a normal growth)
+# Using variable FORME, campaigns < 2014
+tt[(CAMPAGNE < 2014) & (CSA %in% c(1, 2, 3, 5)), .N, by = FORME] # FORME always provided, campagne > 2007 by default
+tt = tt[(FORME %in% c(1, 2)) | (FORME == "")]
 
-tt[.(500008, 2)]
+# Using TETARD
+tt[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1), .N, by = TETARD] # TETARD always provided at first census
+rm_trees = tt[(2013 < CAMPAGNE) & (CAMPAGNE < 2019) & (VISITE == 1) & (TETARD == 1), .(IDP, A)] |>
+	unique()
 
-tt = tree_dt_fr[(VEGET5 == 0) | ((VEGET == 0) & (VEGET5 == ""))]
-tt[, .N, by = FORME]
+tt = tt[!rm_trees]
 
-ww = tt[(CAMPAGNE < 2010) & (VEGET == 0), .N, by = FORME]
-ww = tt[(CAMPAGNE < 2010) & (VEGET == 0),]
+## Keep trees with circumference measured at breast height (1.30 m), variable from 2016
+tt[(CAMPAGNE > 2015) & (VISITE == 1), .N, by = MES_C13] # Always provided
+rm_trees = tt[(CAMPAGNE > 2015) & (VISITE == 1) & (MES_C13 != 1), .(IDP, A)] |>
+	unique()
 
-ww[FORME == ""]
+tt = tt[!rm_trees]
 
-tt = tt[(FORME == "") | (FORME == 1) | (FORME == 2)]
-tt = tt[is.na(TETARD) | (TETARD == 0)]
-
-tt[, .N, by = ACCI]
-
-qq = tt[is.na(ACCI), .(CAMPAGNE, IDP, A, VEGET, VEGET5, MES_C13)]
-
-tt[is.na(ACCI)]
-
-[ # Keep standing living trees only, 
-	(FORME == "") | (FORME == 1) | (FORME == 2)][ # Keep non-polarded trees, only for campaigns 2005 -- 2013
-	is.na(TETARD) | (TETARD == 0)][ # Keep non-polarded trees, only for campaigns 2014 -- 2018
-	(ACCI == 0)][ # Keep non-accidented trees
-	is.na(MES_C13) | (MES_C13 == 0)][ # Keep trees measured at 1.30 m height (taken from 2016)
-	!is.na(C13)] # Keep trees that have a recorded circumference
-keep_cols = c("CAMPAGNE", "IDP", "A", "ESPAR", "ORI", "AGE13", "AGE", "C13")
-
-tree_dt_fr[, .N, by = VEGET5]
-tree_dt_fr[, unique(VEGET5)]
-tree_dt_fr[(VEGET == 0), .N, by = VEGET5]
-tree_dt_fr[(VEGET == 0) & (VEGET5 == 0), .N]
-
-tree_dt_fr[]
-
-qq = tree_dt_fr[]
-
-tree_dt_fr[, n_measure := .N, by = .(IDP, A)]
-tree_dt_fr = tree_dt_fr[n_measure == 2]
-
-> colnames(tree_dt_fr)
- [1] "CAMPAGNE" "IDP"      "A"        "ESPAR"   
- [5] "VEGET"    "VEGET5"   "DATEMORT" "ORI"     
- [9] "TIGE"     "FORME"    "TETARD"   "Q1"      
-[13] "Q2"       "Q3"       "QUALITE"  "CIBLE"   
-[17] "LIB"      "AGE13"    "AGE"      "SIMPLIF" 
-[21] "ACCI"     "CLON"     "C13"      "MES_C13" 
-[25] "C0"       "HTOT"     "HDEC"     "DDEC"    
-[29] "DECOUPE"  "LFSD"     "V"        "W"       
-[33] "R"        "HRB"      "IR5"      "IR1"     
-[37] "MORTB"    "MA"       "MR"       "SFCOEUR" 
-[41] "SFDORGE"  "SFGELIV"  "SFGUI"    "SFPIED"  
-[45] "DEGGIB"   "V46" 
-
+## Keep trees that still have two records after all this filtering
+tt[, n_measure := .N, by = .(IDP, A)]
+tt = tt[n_measure == 2]
+tt[, n_measure := NULL]
 ```
 
