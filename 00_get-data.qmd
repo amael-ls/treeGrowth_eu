@@ -614,9 +614,6 @@ tree_dt_de[, n_measure := .N, by = .(cluster_id, plot_name, tree_number)]
 
 tree_dt_de = tree_dt_de[n_measure > 1]
 tree_dt_de[, n_measure := NULL]
-
-# zozo = copy(tree_dt_de)
-# tree_dt_de = copy(zozo)
 ```
 
 ### Save the German tree data set
@@ -1018,7 +1015,7 @@ coords = fread(paste0(data_path_orig, orig_folder, "PLACETTE.csv"))
 
 #### Merging and keeping only column of interest
 
-I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`).
+I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`). Note that `species_dt_fr` has a mismatch with the provided tree data: for every species with a code lower than ten, the leading zero has been removed
 
 ```{r}
 #### Select columns of interest...
@@ -1048,10 +1045,22 @@ if (any(keep_cols %notin% colnames(tree_dt_fr)))
 tree_dt_fr = tree_dt_fr[, ..keep_cols]
 
 #### Merging and changing names
+## Preparing species_dt_fr
+pb_codes = tree_dt_fr[ESPAR %notin% species_dt_fr[, code], unique(ESPAR)]
+
+# Leading edge zeros are missing (due to their csv export file)
+pb_leading_zero = stri_subset(str = pb_codes, regex = "^0[:digit:]{1}") # List codes 0x, with 0 < x < 9
+species_dt_fr[code %in% stri_sub(str = pb_leading_zero, from = 2), code := pb_leading_zero]
+
+# Five species are missing (checked with internal package to access the raw database) + NA
+species_dt_fr = rbindlist(list(species_dt_fr,
+	data.table(code = c("", "25E3", "25E5", "29AF", "332G", "68CE"),
+	speciesName_sci = c(NA, "Salix triandra", "Salix pentandra", "Broadleaf", "Populus", "Conifer"))))
+
+## Merging
 tree_dt_fr = tree_dt_fr |>
 	merge.data.table(y = coords, by = c("CAMPAGNE", "IDP"), all.x = TRUE) |>
 	merge.data.table(y = species_dt_fr, by.x = "ESPAR", by.y = "code", all.x = TRUE)
-
 ```
 
 #### Filtering
@@ -1081,6 +1090,7 @@ Variables are often changing, some are added, others can be removed. Among the v
 - `FORME`: lasted between 2005 and 2013. For 2005 and 2006, it was taken only for trees with a seed origin (*i.e.,* `ORI = 1`), alive or damaged (*i.e.,* for `VEGET = 0 or Z`) and in forests other than poplar groves (*i.e.,* for `CSA = 1 or 3`). Then, from 2007 and up to 2013, it was taken for forests including poplar groves (*i.e.,* for `CSA = 1,2, 3, or 5`), regardless of the origin (*i.e.,* `ORI = 0, 1, or 2`), but only for standing living trees (*i.e.,* for `VEGET = 0`).
 - `TETARD`: Replaces `FORME` from 2014 and up to 2018 and takes the value 1 for pollarded trees. Nothing has replaced this variable after 2018, so there are potential pollarded trees, although it is quite rare to meet them in forests!
 - `ACCI`: This variable should always be measured for trees with `VEGET = 0`. However, there are `{r} tree_dt_fr[is.na(ACCI) & (VEGET == 0), .N]` trees for which it is `NA` despite `VEGET = 0`. These individuals are mostly from 2005 and 2006, *i.e.,* the first campaigns, and after 2013 there is no NAs anymore. Having no information (and enough data!), I decided to remove these trees, even though trees with an accident are quite rare (less than 3% occurence among living trees), *i.e.,* most NAs are likely non-accidented trees. Note that at the second visit, `ACCI` seems to not be recorded.
+- `TIGE`: Taken only from 2005 and 2013.
 
 :::
 
@@ -1120,9 +1130,91 @@ rm_trees = tree_dt_fr[(CAMPAGNE > 2015) & (VISITE == 1) & (MES_C13 != 1), .(IDP,
 
 tree_dt_fr = tree_dt_fr[!rm_trees]
 
+## Filtering on TIGE (5 = twin, 7 = broken)
+tree_dt_fr[(CAMPAGNE < 2014), .N, by = TIGE] # All the TIGE are provided up to 2013
+rm_trees = tree_dt_fr[(CAMPAGNE < 2014) & ((TIGE == 5) | (TIGE == 7)), .(IDP, A)] |>
+	unique()
+
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
 ## Keep trees that still have two records after all this filtering
 tree_dt_fr[, n_measure := .N, by = .(IDP, A)]
 tree_dt_fr = tree_dt_fr[n_measure == 2]
 tree_dt_fr[, n_measure := NULL]
+```
+
+#### Casting data
+
+I now cast the data. For this, I first check that the species at the second visite are all NAs, so that a tree did not change species between two censuses! Then, I cast the data so that there will be one row per individual, with two diameters and two dates.
+
+
+::: {.callout-warning}
+
+I ceased the opportunity to discard the columns that I judge useless now:
+- CAMPAGNE
+- VEGET
+- VEGET5
+- ORI
+- TIGE
+- FORME
+- TETARD
+- ACCI
+- MES_C13
+- HTOT
+- CSA
+
+```{r}
+#| output: false
+#### Check species
+## Check that species are not specified at the 2nd census
+tree_dt_fr[VISITE == 2, .N, by = speciesName_sci]
+
+## Check that species are all specified at the 1st census
+tree_dt_fr[VISITE == 1, any(is.na(speciesName_sci))]
+
+## keeping columns of interest
+tree_dt_fr[, c("CAMPAGNE", "VEGET", "VEGET5", "ORI", "TIGE", "FORME",
+	"TETARD", "ACCI", "MES_C13", "CSA") := NULL]
+```
+
+:::
+
+```{r}
+#| output: false
+# zozo = copy(tree_dt_fr)
+# tree_dt_fr = copy(zozo)
+
+#### Casting
+## Compute dbh from circumference
+tree_dt_fr[, dbh_m := C13/pi]
+tree_dt_fr[, C13 := NULL]
+
+## Dcast
+tree_dt_fr = data.table::dcast(data = tree_dt_fr, formula = IDP + A + XL + YL ~ VISITE,
+	value.var = c("dbh_m", "HTOT", "DATEPOINT"))
+
+## Clean and rename
+# Remove HTOT_2, as tree height is never remeasured
+tree_dt_fr[, all(is.na(HTOT_2))]
+tree_dt_fr[, HTOT_2 := NULL]
+
+# Rename
+setnames(tree_dt_fr, old = c("IDP", "A", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
+	new = c("plot_id", "tree_id", "tree_height_m_1", "census_1", "census_2"))
+```
+
+### Coordinates
+
+Final step: get the coordinates. The projection is quite unclear! In the documentation of the downloaded data, it is Lambert 93 (EPSG:2154), however, it is Lambert II étendu (EPSG:27572) in the internal database...
+
+```{r}
+#### Get coordinates (EPSG verified)
+coords_fr = vect(unique(tree_dt_fr[, .(XL, YL)]),
+	geom = c("XL", "YL"),
+	crs = "EPSG:27572")
+
+fr = project(vect(inventR::france), "EPSG:2154")
+plot(fr, col = "#FAB25588", axes = FALSE)
+points(coords_fr, pch = 19, cex = 0.1)
 ```
 
