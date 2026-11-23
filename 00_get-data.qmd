@@ -157,8 +157,99 @@ species_dt_de = request(endpoint) |>
 			stop("[lambda function:] Actual columns and hard-coded columns msimatch")
 		if (all(dt[is.na(genus), name_de] %in% c("Lücke", "Blöße")))
 			warning("There are NAs in genus, but this is only due to missing data <Lücke> and clear cut <Blöße>")
+		if (dt[, any(stri_detect(str = tolower(species), regex = "sonstige"))])
+		{
+			warning("There are spp. in species, reported as <sonstige> in German:")
+			pb = dt[(stri_detect(str = tolower(species), regex = "sonstige")) |
+					(stri_detect(str = tolower(species), regex = "spec.")) |
+					(stri_detect(str = tolower(genus), regex = "^_\\([:alpha:]{1,3}\\)$")),
+				.(code, genus, species, name_de, name_en)]
+			
+			pb |>
+				gt() |>
+				tab_header(title = "Problematic species in Germany") |>
+				cols_label(
+					code = "NFI code",
+					genus = "Genus",
+					species = "Species",
+					name_de = "Description",
+					name_en = "Translation") |>
+				tab_style(
+					locations = cells_column_labels(columns = everything()),
+					style = list(
+						cell_text(color = "#0F7BA2", weight = "bold")
+					)) |>
+				tab_options(
+					table.border.top.style = "none",
+					table.border.bottom.style = "none", 
+					heading.border.bottom.style = "none",
+					column_labels.border.top.style = "none",
+					table_body.hlines.style = "none") |>
+				opt_interactive(use_highlight = TRUE, use_pagination = FALSE) |>
+				print()
+		}
 		return(dt[, .(code, genus, species)])
 	})() # Lambda function to select the three columns of interest (Hope they do not change the colnames!)
+```
+
+
+::: {.callout-warning}
+
+## Species harmonisation
+
+I noticed that species scientific names were not harmonised between France, Germany, and Sweden. I use the package I use the package [taxify](https://gillescolling.com/taxify/) which allows to check automatically accepted names offline (provided that you download the backbones at the first request...). I only use the World Checklist of Vascular Plants (WCVP) provided by the [Plants of the World Online](https://powo.science.kew.org/).
+
+:::
+
+```{r}
+#### Harmonising names
+## Changing some names
+# Sonstige = spp. (litteraly, others)
+species_dt_de[stri_detect(str = tolower(species), regex = "sonstige"), species := "spp."]
+
+# Abbreviations for conifer and broadleaves (long and short live merged)
+species_dt_de[genus == "_(ALH)", c("genus", "species") := .("Broadleaf", NA_character_)]
+species_dt_de[genus == "_(ALN)", c("genus", "species") := .("Broadleaf", NA_character_)]
+species_dt_de[genus == "_(Lb.)", c("genus", "species") := .("Broadleaf", NA_character_)] # Deciduous to be honest...
+species_dt_de[genus == "_(Nb.)", c("genus", "species") := .("Conifer", NA_character_)]
+species_dt_de[genus == "_(ÜLH)", c("genus", "species") := .("Broadleaf", NA_character_)] # Deciduous to be honest...
+species_dt_de[genus == "_(ÜLN)", c("genus", "species") := .("Broadleaf", NA_character_)] # Deciduous to be honest...
+species_dt_de[genus == "_(ÜNB)", c("genus", "species") := .("Conifer", NA_character_)]
+
+# Error on one name
+species_dt_de[genus == "Ailantus" & (species == "altissima"), genus := "Ailanthus"]
+
+# spec. = spp.
+species_dt_de[stri_detect(str = tolower(species), regex = "spec"), species := "spp."]
+
+## Create species scientific names for Germany (making sure that NAs remains NAs and not "NA NA")
+species_dt_de[, speciesName_sci :=
+	fifelse(is.na(genus) & is.na(species), NA_character_, paste(genus, species), na = NA_character_)] |>
+	setkey(speciesName_sci) # https://search.r-project.org/CRAN/refmans/data.table/html/fifelse.html
+
+## Checking names using WCVP backbone
+corrected_sp_de = taxify(x = species_dt_de[, speciesName_sci], backbone = "wcvp",
+	fuzzy = FALSE, verbose = FALSE)
+inspect(corrected_sp_de)
+```
+
+I accept all the propositions. Note that the doubt for *Alnus viridis* can be released by checking species distributions: *Alnus alnobetula subsp. alnobetula* is in Germany, while the other proposed tree *Alnus alnobetula subsp. fruticosa* is in Russia!
+
+```{r}
+#### Merging the harmonised name with German species
+setDT(corrected_sp_de)
+
+## Merge the harmonised names with species_dt_fr
+species_dt_de = merge.data.table(species_dt_de[, .(speciesName_sci, code)],
+	corrected_sp_de[, .(input_name, accepted_name, accepted_id, accepted_ids)],
+	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
+
+# lala = copy(species_dt_de)
+
+## Modify the NAs (Broadleaf/Conifer/NAs)
+species_dt_de[is.na(accepted_name), accepted_name := speciesName_sci]
+
+species_dt_de = unique(species_dt_de)
 ```
 
 #### Tree status
@@ -506,21 +597,17 @@ tree_dt_de = merge.data.table(tree_dt_de, status_info[, .(code, status_simplif)]
 
 ```{r}
 #### Add species
-## Merge genus and species
-species_dt_de[, speciesName_sci := paste(genus, species)] |>
-	setkey(speciesName_sci)
-
 ## Merge data tables
-tree_dt_de = merge.data.table(tree_dt_de, species_dt_de[, .(code, speciesName_sci, genus)],
+tree_dt_de = merge.data.table(tree_dt_de, species_dt_de[, .(code, accepted_name)],
 	by.x = "tree_species", by.y = "code", all.x = TRUE)
 
 ## Check NAs
-check_na = "sampled" %notin% tree_dt_de[is.na(speciesName_sci), unique(status_simplif)]
+check_na = "sampled" %notin% tree_dt_de[is.na(accepted_name), unique(status_simplif)]
 
 if (check_na)
 {
 	print("All the sampled trees have a species specified")
-	tree_dt_de = tree_dt_de[!is.na(speciesName_sci)]
+	tree_dt_de = tree_dt_de[!is.na(accepted_name)]
 } else {
 	warning("Not all sampled trees have a specified species. Check these NAs!!")
 }
@@ -596,20 +683,24 @@ tree_dt_de = tree_dt_de[dbh_height == 130]
 
 ## ... at the species level (1 species per id, subset to 7 species of interest)
 tree_dt_de[, unique_id := paste(cluster_id, plot_name, tree_number, sep = "_")]
-tree_dt_de[, check_sp := length(unique(speciesName_sci)), by = unique_id]
+tree_dt_de[, check_sp := length(unique(accepted_name)), by = unique_id]
 tree_dt_de = tree_dt_de[check_sp == 1]
 tree_dt_de[, check_sp := NULL]
 
 keep_species = c("Abies alba", "Betula pendula", "Fagus sylvatica", "Picea abies", "Pinus sylvestris",
 	"Quercus robur", "Quercus petraea")
-tree_dt_de = tree_dt_de[speciesName_sci %in% keep_species]
+
+if (!all(keep_species %in% species_dt_de[, unique(accepted_name)]))
+	warning("Some desired species are missing! Check that it is truly the case, and not a misspelled name")
+
+tree_dt_de = tree_dt_de[accepted_name %in% keep_species]
 
 ## ...at the tree form level
-tree_dt_de[, .N, by = .(speciesName_sci, form_simplif)]
+tree_dt_de[, .N, by = .(accepted_name, form_simplif)]
 tree_dt_de = tree_dt_de[form_simplif %in% c("straight", "forked_crown")]
 
 ## ...at the health level
-tree_dt_de[, .N, by = .(speciesName_sci, break_simplif)]
+tree_dt_de[, .N, by = .(accepted_name, break_simplif)]
 tree_dt_de = tree_dt_de[break_simplif %in% c("not_broken")]
 
 tree_dt_de = tree_dt_de[!(damage_dead)]
@@ -691,8 +782,8 @@ data_plot = tree_dt_de[(rg["0.5%"] < annual_growth_mm) & (annual_growth_mm < rg[
 densities_sp = data_plot[, {
 	d = density(annual_growth_mm)
 	.(x = d$x, y = d$y)
-}, by = speciesName_sci] |>
-	setkey(speciesName_sci)
+}, by = accepted_name] |>
+	setkey(accepted_name)
 
 ls_colours = MetBrewer::met.brewer(name = "Archambault", n = 7, type = "discrete")[1:7]
 names(ls_colours) = keep_species
@@ -1280,6 +1371,12 @@ species_dt_fr[, .(speciesName_sci, code, accepted_name, accepted_ids)] |>
 ```
 
 #### Subset
+
+```{r}
+keep_species %in% species_dt_fr[, accepted_name]
+aa = tree_dt_fr[speciesName_sci %in% keep_species]
+
+```
 
 ### Coordinates
 
