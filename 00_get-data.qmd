@@ -76,10 +76,15 @@ options(max.print = 500)
 
 library(data.table)
 library(stringi)
+library(taxify)
 library(readxl)
 library(httr2)
 library(terra)
 library(gt)
+
+## Install World Flora Online backbone
+if ((list_backbones() |> setDT()) [name == "wcvp", isFALSE(installed)])
+	install_backbones(backbones = "wcvp", verbose = TRUE)
 ```
 
 Now, few comments on how the data are collected (see @Vidal2016, chapter 21, p. 405):
@@ -570,7 +575,7 @@ if (check_na | tree_dt_de[is.na(dbh), .N] == 0)
 tree_dt_de = tree_dt_de[!is.na(acquisition_date)]
 ```
 
-### Prepare coordinates for Jonathan
+### Prepare coordinates for Jonathan {#sec-coords_de_jonathan}
 
 Following Jonathan's advice, I should focus on two species, *Fagus sylvatica* and *Picea abies*. However, in case of, I decided to prepare the dataset for 7 species: *Abies alba*, *Betula pendula*, *Fagus sylvatica*, *Picea abies*, *Pinus sylvestris*, *Quercus robur*, and *Quercus petraea*. Incidentally, these are the seven most common species in Germany! I know that it will be quite similar in France, and I guess that the Swedish NFI will have mostly *Betula pendula*, *Picea abies*, and *Pinus sylvestris* I subset `tree_dt_de` to these seven species and decided to keep:
 
@@ -1203,6 +1208,78 @@ tree_dt_fr[, speciesName_sci_2 := NULL]
 setnames(tree_dt_fr, old = c("IDP", "A", "speciesName_sci_1", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
 	new = c("plot_id", "tree_id", "speciesName_sci", "tree_height_m_1", "census_1", "census_2"))
 ```
+
+### Subsetting species
+
+I now want to subset to the seven species of interest (see @sec-coords_de_jonathan). However, that requires harmonisation in the species data. For this, I use the package [taxify](https://gillescolling.com/taxify/) which allows to check automatically accepted names offline (provided that you download the backbones at the first request...). I only use the World Checklist of Vascular Plants (WCVP) provided by the [Plants of the World Online](https://powo.science.kew.org/).
+
+#### Harmonisation
+
+```{r}
+corrected_sp_fr = taxify(x = species_dt_fr[, speciesName_sci], backbone = "wcvp",
+	fuzzy = FALSE, verbose = FALSE)
+inspect(corrected_sp_fr)
+```
+
+For the outdated synonyms, I accept the automatic correction. Idem for *Larix decidua*, . However, for *Prunus dulcis*, the R package taxify provides two answers, *Prunus avium* and *Prunus amygdalus*. As there is already *Prunus avium* in the French NFI species, I reject that proposition, and choose *P. amygdalus* instead. There are also 5 NAs in the matched species. Three are explainable (`input_name` is either NA itself, Conifer, or Broadleaf!), and two can be found with fuzzy matching. I accept the fuzzy matching for *Citrus aurantium*, and reject the fuzzy matching of *Quercus crenata* to check the matching of *Quercus x crenata* instead.
+
+```{r}
+#| results: hold
+## Review (and reject) the proposition on Prunus dulcis
+(taxify_ids(corrected_sp_fr) |> setDT())[input_name == "Prunus dulcis"]
+
+setDT(corrected_sp_fr)
+corrected_sp_fr[input_name == "Prunus dulcis", c("accepted_name", "accepted_id") := .("Prunus amygdalus", 2917141)]
+
+## Check the NAs and try matching with fuzzy
+NAs_check = taxify(x = corrected_sp_fr[is.na(matched_name), input_name], backbone = "wcvp",
+	fuzzy = TRUE, verbose = FALSE)
+(taxify_ids(NAs_check) |> setDT())[input_name == "Quercus crenata"]
+taxify(x = "Quercus x crenata", backbone = "wcvp", fuzzy = TRUE, verbose = FALSE)
+
+# Manually adding the problematic species
+corrected_sp_fr[input_name == "Citrus aurantium", c("accepted_name", "accepted_id") := .("Citrus × aurantium", 2723957)]
+corrected_sp_fr[input_name == "Quercus crenata", c("accepted_name", "accepted_id") := .("Quercus × hispanica", 173081)]
+
+## Merge the harmonised names with species_dt_fr
+species_dt_fr = merge.data.table(species_dt_fr,
+	corrected_sp_fr[, .(input_name, accepted_name, accepted_id, accepted_ids)],
+	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
+
+species_dt_fr[, .(speciesName_sci, code, accepted_name, accepted_ids)] |>
+	gt() |>
+	tab_header(title = "Final list of species in France") |>
+	cols_label(
+		speciesName_sci = "NFI species",
+		code = "NFI code",
+		accepted_name = "Accepted name (WCVP)",
+		accepted_ids = "Matching codes (WCVP)") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_style(
+		locations = cells_body(rows = speciesName_sci != accepted_name),
+		style = list(
+			cell_fill(color = "#FAB255")
+		)) |>
+	tab_style(
+		locations = cells_body(rows = is.na(accepted_name)),
+		style = list(
+			cell_fill(color = "#DD5129"),
+			cell_text(weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+```
+
+#### Subset
 
 ### Coordinates
 
