@@ -548,6 +548,9 @@ cols = c("plot_id", "tree_number", "tree_species", "tree_status", "dbh", "dbh_he
 	"stem_height", "tree_age", "stem_breakage", "stem_form", "damage_dead", "deadwood_used")
 tree_dt_de = full_req[["/tree"]][, ..cols] |>
 	merge.data.table(plot_dt, by = "plot_id")
+
+## Free memory
+rm(full_req)
 ```
 
 ### Get coordinates
@@ -668,7 +671,7 @@ if (check_na | tree_dt_de[is.na(dbh), .N] == 0)
 tree_dt_de = tree_dt_de[!is.na(acquisition_date)]
 ```
 
-### Prepare coordinates for Jonathan {#sec-coords_de_jonathan}
+### Prepare data
 
 Following Jonathan's advice, I should focus on two species, *Fagus sylvatica* and *Picea abies*. However, in case of, I decided to prepare the dataset for 7 species: *Abies alba*, *Betula pendula*, *Fagus sylvatica*, *Picea abies*, *Pinus sylvestris*, *Quercus robur*, and *Quercus petraea*. Incidentally, these are the seven most common species in Germany! I know that it will be quite similar in France, and I guess that the Swedish NFI will have mostly *Betula pendula*, *Picea abies*, and *Pinus sylvestris* I subset `tree_dt_de` to these seven species and decided to keep:
 
@@ -718,15 +721,21 @@ tree_dt_de = tree_dt_de[n_measure > 1]
 tree_dt_de[, n_measure := NULL]
 ```
 
-### Save the German tree data set
+### Reshape data
 
-Before saving, I compute growth and check if growth is positive? Given that trees are meaured every ten years, it is unlikely to get negative growth due to small tape error and size variation due to water content in the trunk. Therefore, negative growth will likely come from extreme error or extreme events (hole in the trunk, peeled bark, other stuff?). Given that I filtered to 'healthy trees', I think negative growth can therefore only come from 'extreme errors' (i.e., typo), and not from the 'routine error' (tape variation in position and extension).
+I compute growth and check if growth is positive. Given that trees are measured every ten years, it is unlikely to get negative growth due to small tape error and size variation due to water content in the trunk. Therefore, negative growth will likely come from extreme error or extreme events (hole in the trunk, peeled bark, other stuff?). Given that I filtered to 'healthy trees', I think negative growth can therefore only come from 'extreme errors' (i.e., typo), and not from the 'routine error' (tape variation in position and extension).
 
 ```{r}
-#### Check-up negative growth
-## Compute growth
+#### Dcast data set
+## Create/rename/remove columns
+# plot_id
+tree_dt_de[, plot_id := paste(cluster_id, plot_name, sep = "_")]
+
+# tree_id and census
+setnames(tree_dt_de, old = c("tree_number", "acquisition_date"), new = c("tree_id", "census"))
+
 # Order trees by unique id and date for computation
-setkey(tree_dt_de, unique_id, acquisition_date)
+setkey(tree_dt_de, unique_id, census)
 
 # Remove some columns, sort out. stem_height is almost NA 92% of the time...
 rm_cols = c("stem_breakage", "stem_form", "tree_species", "tree_status",
@@ -735,21 +744,40 @@ rm_cols = c("stem_breakage", "stem_form", "tree_species", "tree_status",
 
 tree_dt_de[, (rm_cols) := NULL] |> setcolorder()
 
-# Compute growth, assuming increasing order in time within individuals
-if (!isTRUE(all.equal(key(tree_dt_de), c("unique_id", "acquisition_date"))))
+if (!isTRUE(all.equal(key(tree_dt_de), c("unique_id", "census"))))
 	stop("tree_dt_de must be sorted by individual and time within individuals")
 
-tree_dt_de[, acquisition_date := as.Date(acquisition_date, format = "%Y-%m-%d")]
+# Casting to date format
+tree_dt_de[, census := as.Date(census, format = "%Y-%m-%d")]
 
-tree_dt_de[, delta_dbh_mm := (dbh - data.table::shift(x = dbh, n = 1, type = "lag")), by = unique_id]
-tree_dt_de[, delta_t_year := difftime(acquisition_date,
-		data.table::shift(x = acquisition_date, n = 1, type = "lag"), unit = "days")/365.25,
-	by = unique_id]
+# Add a visit id (i.e., rank of the date within unique_id)
+tree_dt_de[, visit := frank(census), by = unique_id]
+max_visits = tree_dt_de[, max(visit)]
 
-tree_dt_de[, delta_t_year := as.numeric(delta_t_year)]
+# Add units to dbh and height (both set to metres)
+tree_dt_de[, dbh_m := dbh/1000]
+tree_dt_de[, tree_height_m := tree_height/10]
 
-tree_dt_de[, annual_growth_mm := delta_dbh_mm/delta_t_year]
+## dcast data
+tree_dt_de = data.table::dcast(data = tree_dt_de,
+	formula = unique_id + accepted_name + x_epsg_3035 + y_epsg_3035 ~ visit,
+	value.var = c("dbh_m", "tree_height_m", "census"))
 
+## Save data set
+filename = paste0(data_path_save, "tree-de.rds")
+if (!file.exists(filename))
+{
+	saveRDS(tree_dt_de, filename)
+} else{
+	tree_dt_de = readRDS(filename)
+}
+```
+
+### Extract coordinates for Jonathan {#sec-coords_de_jonathan}
+
+As mentionned above, I keep all the points where at least one of the following species is available: *Abies alba*, *Betula pendula*, *Fagus sylvatica*, *Picea abies*, *Pinus sylvestris*, *Quercus robur*, or *Quercus petraea*.
+
+```{r}
 ## Extract coordinates of the final dataset
 coords_jonathan = vect(unique(tree_dt_de[, .(x_epsg_3035, y_epsg_3035)]),
 	geom = c("x_epsg_3035", "y_epsg_3035"),
@@ -761,14 +789,6 @@ if (!file.exists(filename))
 	writeVector(coords_jonathan, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
 } else{
 	coords_jonathan = vect(filename)
-}
-
-filename = paste0(data_path_save, "tree-de.rds")
-if (!file.exists(filename))
-{
-	saveRDS(tree_dt_de, filename)
-} else{
-	tree_dt_de = readRDS(filename)
 }
 ```
 
@@ -1136,7 +1156,7 @@ coords = fread(paste0(data_path_orig, orig_folder, "PLACETTE.csv"))
 
 #### Merging and keeping only column of interest
 
-I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`). Note that `species_dt_fr` has a mismatch with the provided tree data: for every species with a code lower than ten, the leading zero has been removed. Species must also be harmonised (see @wrn-sp_harmony).
+I add to the tree data the species scientific names according to `taxify`, the plot coordinates, and the forest type (variable `CSA`). Note that `species_dt_fr` has a mismatch with the provided tree data: for every species with a code lower than ten, the leading zero has been removed. Species must also be harmonised (see @wrn-sp_harmony).
 
 ```{r}
 #### Select columns of interest...
@@ -1421,17 +1441,11 @@ Final step: get the coordinates. The projection is quite unclear! In the documen
 #### Get coordinates (EPSG verified)
 coords_fr = vect(unique(tree_dt_fr[, .(XL, YL)]),
 	geom = c("XL", "YL"),
-	crs = "EPSG:27572")
+	crs = "EPSG:2154")
 
 filename = paste0(data_path_save, "coords_fr.gpkg")
 if (!file.exists(filename))
 	writeVector(coords_fr, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
-
-# coords_fr = vect(filename)
-
-fr = project(vect(inventR::france), "EPSG:2154")
-plot(fr, col = "#FAB25588", axes = FALSE)
-points(coords_fr, pch = 19, cex = 0.1)
 ```
 
 ## Merge the three datasets
@@ -1445,28 +1459,47 @@ species_dt = rbindlist(list(Germany = species_dt_de[, .(code, accepted_name, acc
 	idcol = "country") |>
 	setkey(accepted_name, country)
 
+filename = paste0(data_path_save, "harmonised_species.rds")
+if (!file.exists(filename))
+	saveRDS(species_dt, filename)
+
 ## ...coordinates
 # Project everything to EPSG:3035
-coords_de = coords_jonathan
-crs(coords_jonathan, describe = TRUE)
-ext(coords_jonathan)
-
+coords_de = project(coords_jonathan, "EPSG:3035")
 coords_fr = project(coords_fr, "EPSG:3035")
-crs(coords_fr, describe = TRUE)
-ext(coords_fr)
 
 coords = rbind(coords_de, coords_fr)
+bbox_data = ext(coords)
 
-plot(coords)
-
-
-
-world = vect("~/work/database/shapefile/CNTR_RG_10M_2024_3035.gpkg")
 europe = vect("~/work/database/shapefile/NUTS_RG_10M_2024_3035.shp/NUTS_RG_10M_2024_3035.shp")
-europe = europe[europe$LEVL_CODE == 0, ]
 
-plot(europe[europe$LEVL_CODE == 0, ])
-points(coords_de, pch = 19, cex = 0.2, col = "#DD5129")
-points(coords_fr, pch = 19, cex = 0.2, col = "#0F7BA2")
+plot(europe[europe$LEVL_CODE == 0, ], axes = FALSE, box = FALSE, buffer = FALSE,
+	xlim = bbox_data[1:2], ylim = bbox_data[3:4], mar = c(0, 0, 0, 0))
+points(coords_de, pch = 19, cex = 0.08, col = "#DD5129")
+points(coords_fr, pch = 19, cex = 0.08, col = "#0F7BA2")
+
+filename = paste0(data_path_save, "coords_fr-de-se.gpkg")
+if (!file.exists(filename))
+	writeVector(coords, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
 ```
 
+I compute the growth, then I melt the data to have them long format (for stan language).
+
+```{r}
+#### Compute growth...
+## ... on the German datasset
+tree_dt_de[]
+
+## ... on the Swedish datasset (tree inventory)
+
+
+## ... on the Swedish datasset (ring-width)
+
+
+## ... on the French datasset
+
+#### Binding all datasets
+trees_dt = rbindlist(tree_dt_fr, tree_dt_de)
+```
+
+## Retrieve climate data
