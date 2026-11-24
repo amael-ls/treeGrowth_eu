@@ -193,7 +193,7 @@ species_dt_de = request(endpoint) |>
 ```
 
 
-::: {.callout-warning}
+::: {#wrn-sp_harmony .callout-warning}
 
 ## Species harmonisation
 
@@ -216,8 +216,9 @@ species_dt_de[genus == "_(ÜLH)", c("genus", "species") := .("Broadleaf", NA_cha
 species_dt_de[genus == "_(ÜLN)", c("genus", "species") := .("Broadleaf", NA_character_)] # Deciduous to be honest...
 species_dt_de[genus == "_(ÜNB)", c("genus", "species") := .("Conifer", NA_character_)]
 
-# Error on one name
+# Error on names
 species_dt_de[genus == "Ailantus" & (species == "altissima"), genus := "Ailanthus"]
+species_dt_de[genus == "Rhamnus" & (species == "frangular"), species := "frangula"]
 
 # spec. = spp.
 species_dt_de[stri_detect(str = tolower(species), regex = "spec"), species := "spp."]
@@ -226,6 +227,10 @@ species_dt_de[stri_detect(str = tolower(species), regex = "spec"), species := "s
 species_dt_de[, speciesName_sci :=
 	fifelse(is.na(genus) & is.na(species), NA_character_, paste(genus, species), na = NA_character_)] |>
 	setkey(speciesName_sci) # https://search.r-project.org/CRAN/refmans/data.table/html/fifelse.html
+
+# Correct the Broadleaf NA and Conifer NA introduced in previous command line
+species_dt_de[speciesName_sci == "Broadleaf NA", speciesName_sci := "Broadleaf"]
+species_dt_de[speciesName_sci == "Conifer NA", speciesName_sci := "Conifer"]
 
 ## Checking names using WCVP backbone
 corrected_sp_de = taxify(x = species_dt_de[, speciesName_sci], backbone = "wcvp",
@@ -244,9 +249,10 @@ species_dt_de = merge.data.table(species_dt_de[, .(speciesName_sci, code)],
 	corrected_sp_de[, .(input_name, accepted_name, accepted_id, accepted_ids)],
 	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
 
-# lala = copy(species_dt_de)
-
 ## Modify the NAs (Broadleaf/Conifer/NAs)
+if (any(species_dt_de[is.na(accepted_name), speciesName_sci] %notin% c("Broadleaf", "Conifer", NA_character_)))
+	stop("I assumed that NAs were only for names like Broadleaf, Conifer, or NA")
+
 species_dt_de[is.na(accepted_name), accepted_name := speciesName_sci]
 
 species_dt_de = unique(species_dt_de)
@@ -966,22 +972,22 @@ excel_sheets(path = stem_name_se)
 ## Species data table
 species_dt_se = read_excel(stem_name_se, sheet = "Info", range = "N16:Q51") |>
 	setDT() |>
-	setnames(new = c("sp_code", "speciesName_short_se", "speciesName_se", "speciesName_sci_en"))
+	setnames(new = c("code", "speciesName_short_se", "speciesName_se", "speciesName_en"))
 
 species_dt_se[, speciesName_short_se := NULL]
 
-## Manually set scientific names (done by AI, I checked and it looks ok)
+## Manually set scientific names (done by AI, I checked, it looks ok and are accepted by WCVP)
 sci_dt = data.table(
-	sp_code = c(11, 12, 13, 14, 21, 22, 23, 24, 25, 30, 31, 32, 41, 51, 61, 71,
+	code = c(11, 12, 13, 14, 21, 22, 23, 24, 25, 30, 31, 32, 41, 51, 61, 71,
 		72, 73, 74, 75, 76, 81, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103),
 	speciesName_sci = c("Pinus sylvestris", "Pinus mugo", "Larix", "Pinus",
-		"Picea abies", "Picea", "Abies", "Conifers", "Picea",
+		"Picea abies", "Picea", "Abies", "Conifer", "Picea",
 		"Betula", "Betula pendula", "Betula pubescens",
 		"Populus tremula", "Quercus", "Fagus sylvatica",
 		"Fraxinus excelsior", "Ulmus", "Tilia", "Acer platanoides",
 		"Carpinus betulus", "Prunus avium", "Pinus contorta",
 		"Alnus glutinosa", "Alnus incana", "Acer pseudoplatanus",
-		"Salix caprea", "Sorbus aucuparia", "Broadleaves", "Sorbus intermedia",
+		"Salix caprea", "Sorbus aucuparia", "Broadleaf", "Sorbus intermedia",
 		"Alnus", "Salix", "Populus", "Aesculus hippocastanum",
 		"Prunus padus", "Corylus avellana"),
 	rank = c("species", "species", "genus", "genus", "species", "genus", "genus",
@@ -994,7 +1000,26 @@ sci_dt = data.table(
 )
 
 ## Merge data sets
-species_dt_se = merge(species_dt_se, sci_dt, by = "sp_code", all.x = TRUE)
+species_dt_se = merge(species_dt_se, sci_dt, by = "code", all.x = TRUE)
+
+#### Check species with taxify
+corrected_sp_se = taxify(x = species_dt_se[, speciesName_sci], backbone = "wcvp",
+	fuzzy = FALSE, verbose = FALSE)
+inspect(corrected_sp_se)
+
+setDT(corrected_sp_se)
+
+species_dt_se = merge.data.table(species_dt_se,
+	corrected_sp_se[, .(input_name, accepted_name, accepted_id, accepted_ids)],
+	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
+
+## Modify the NAs (Broadleaf/Conifer/NAs)
+if (any(species_dt_se[is.na(accepted_name), speciesName_sci] %notin% c("Broadleaf", "Conifer", NA_character_)))
+	stop("I assumed that NAs were only for names like Broadleaf, Conifer, or NA")
+
+species_dt_se[is.na(accepted_name), accepted_name := speciesName_sci]
+
+species_dt_se = unique(species_dt_se)
 ```
 
 A few comments:
@@ -1111,7 +1136,7 @@ coords = fread(paste0(data_path_orig, orig_folder, "PLACETTE.csv"))
 
 #### Merging and keeping only column of interest
 
-I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`). Note that `species_dt_fr` has a mismatch with the provided tree data: for every species with a code lower than ten, the leading zero has been removed
+I add to the tree data the species scientific names according to taxref, the plot coordinates, and the forest type (variable `CSA`). Note that `species_dt_fr` has a mismatch with the provided tree data: for every species with a code lower than ten, the leading zero has been removed. Species must also be harmonised (see @wrn-sp_harmony).
 
 ```{r}
 #### Select columns of interest...
@@ -1153,10 +1178,88 @@ species_dt_fr = rbindlist(list(species_dt_fr,
 	data.table(code = c("", "25E3", "25E5", "29AF", "332G", "68CE"),
 	speciesName_sci = c(NA, "Salix triandra", "Salix pentandra", "Broadleaf", "Populus", "Conifer"))))
 
+# Modifying by hand Quercus petraea subsp. petraea to Quercus petraea (synonym not detected by taxify)
+species_dt_fr[speciesName_sci == "Quercus petraea subsp. petraea", speciesName_sci := "Quercus petraea"]
+
+## Harmonising species names
+corrected_sp_fr = taxify(x = species_dt_fr[, speciesName_sci], backbone = "wcvp",
+	fuzzy = FALSE, verbose = FALSE)
+inspect(corrected_sp_fr)
+```
+
+For the outdated synonyms, I accept the automatic correction. Idem for *Larix decidua*, . However, for *Prunus dulcis*, the R package taxify provides two answers, *Prunus avium* and *Prunus amygdalus*. As there is already *Prunus avium* in the French NFI species, I reject that proposition, and choose *P. amygdalus* instead. There are also 5 NAs in the matched species. Three are explainable (`input_name` is either NA itself, Conifer, or Broadleaf!), and two can be found with fuzzy matching. I accept the fuzzy matching for *Citrus aurantium*, and reject the fuzzy matching of *Quercus crenata* to favour the matching of *Quercus x crenata* instead.
+
+```{r}
+#| results: hold
+## Review (and reject) the proposition on Prunus dulcis
+(taxify_ids(corrected_sp_fr) |> setDT())[input_name == "Prunus dulcis"]
+
+setDT(corrected_sp_fr)
+corrected_sp_fr[input_name == "Prunus dulcis", c("accepted_name", "accepted_id") := .("Prunus amygdalus", 2917141)]
+
+## Check the NAs and try matching with fuzzy
+NAs_check = taxify(x = corrected_sp_fr[is.na(matched_name), input_name], backbone = "wcvp",
+	fuzzy = TRUE, verbose = FALSE)
+(taxify_ids(NAs_check) |> setDT())[input_name == "Quercus crenata"]
+taxify(x = "Quercus x crenata", backbone = "wcvp", fuzzy = TRUE, verbose = FALSE)
+
+# Manually adding the problematic species
+corrected_sp_fr[input_name == "Citrus aurantium", c("accepted_name", "accepted_id") := .("Citrus × aurantium", 2723957)]
+corrected_sp_fr[input_name == "Quercus crenata", c("accepted_name", "accepted_id") := .("Quercus × hispanica", 173081)]
+
+## Merge the harmonised names with species_dt_fr
+species_dt_fr = merge.data.table(species_dt_fr,
+	corrected_sp_fr[, .(input_name, accepted_name, accepted_id, accepted_ids)],
+	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
+
+## Modify the NAs (Broadleaf/Conifer/NAs)
+if (any(species_dt_fr[is.na(accepted_name), speciesName_sci] %notin% c("Broadleaf", "Conifer", NA_character_)))
+	stop("I assumed that NAs were only for names like Broadleaf, Conifer, or NA")
+
+species_dt_fr[is.na(accepted_name), accepted_name := speciesName_sci]
+
+species_dt_fr = unique(species_dt_fr)
+
+## Print table
+species_dt_fr[, .(speciesName_sci, code, accepted_name, accepted_ids)] |>
+	gt() |>
+	tab_header(title = "Final list of species in France") |>
+	cols_label(
+		speciesName_sci = "NFI species",
+		code = "NFI code",
+		accepted_name = "Accepted name (WCVP)",
+		accepted_ids = "Matching codes (WCVP)") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_style(
+		locations = cells_body(rows = speciesName_sci != accepted_name),
+		style = list(
+			cell_fill(color = "#FAB255")
+		)) |>
+	tab_style(
+		locations = cells_body(rows = is.na(accepted_name)),
+		style = list(
+			cell_fill(color = "#DD5129"),
+			cell_text(weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+```
+
+
+```{r}
 ## Merging
 tree_dt_fr = tree_dt_fr |>
 	merge.data.table(y = coords, by = c("CAMPAGNE", "IDP"), all.x = TRUE) |>
-	merge.data.table(y = species_dt_fr, by.x = "ESPAR", by.y = "code", all.x = TRUE)
+	merge.data.table(y = species_dt_fr[, .(code, accepted_name)], by.x = "ESPAR", by.y = "code", all.x = TRUE)
 ```
 
 #### Filtering
@@ -1263,10 +1366,11 @@ I ceased the opportunity to discard the columns that I judge useless now:
 #| output: false
 #### Check species
 ## Check that species are not specified at the 2nd census
-tree_dt_fr[VISITE == 2, .N, by = speciesName_sci]
+tree_dt_fr[VISITE == 2, .N, by = accepted_name]
 
 ## Check that species are all specified at the 1st census
-tree_dt_fr[VISITE == 1, any(is.na(speciesName_sci))]
+if (tree_dt_fr[VISITE == 1, any(is.na(accepted_name))])
+	stop("There are NAs in accepted scientific species name")
 
 ## keeping columns of interest
 tree_dt_fr[, c("CAMPAGNE", "VEGET", "VEGET5", "ORI", "TIGE", "FORME",
@@ -1287,95 +1391,26 @@ tree_dt_fr[, C13 := NULL]
 
 ## Dcast
 tree_dt_fr = data.table::dcast(data = tree_dt_fr, formula = IDP + A + XL + YL ~ VISITE,
-	value.var = c("speciesName_sci", "dbh_m", "HTOT", "DATEPOINT"))
+	value.var = c("accepted_name", "dbh_m", "HTOT", "DATEPOINT"))
 
 ## Clean and rename
 # Remove HTOT_2, as tree height is never remeasured
 tree_dt_fr[, all(is.na(HTOT_2))]
 tree_dt_fr[, HTOT_2 := NULL]
-tree_dt_fr[, speciesName_sci_2 := NULL]
+tree_dt_fr[, accepted_name_2 := NULL]
 
 # Rename
-setnames(tree_dt_fr, old = c("IDP", "A", "speciesName_sci_1", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
-	new = c("plot_id", "tree_id", "speciesName_sci", "tree_height_m_1", "census_1", "census_2"))
+setnames(tree_dt_fr, old = c("IDP", "A", "accepted_name_1", "HTOT_1", "DATEPOINT_1", "DATEPOINT_2"),
+	new = c("plot_id", "tree_id", "accepted_name", "tree_height_m_1", "census_1", "census_2"))
 ```
 
-### Subsetting species
-
-I now want to subset to the seven species of interest (see @sec-coords_de_jonathan). However, that requires harmonisation in the species data. For this, I use the package [taxify](https://gillescolling.com/taxify/) which allows to check automatically accepted names offline (provided that you download the backbones at the first request...). I only use the World Checklist of Vascular Plants (WCVP) provided by the [Plants of the World Online](https://powo.science.kew.org/).
-
-#### Harmonisation
+#### Subsetting species
 
 ```{r}
-corrected_sp_fr = taxify(x = species_dt_fr[, speciesName_sci], backbone = "wcvp",
-	fuzzy = FALSE, verbose = FALSE)
-inspect(corrected_sp_fr)
-```
-
-For the outdated synonyms, I accept the automatic correction. Idem for *Larix decidua*, . However, for *Prunus dulcis*, the R package taxify provides two answers, *Prunus avium* and *Prunus amygdalus*. As there is already *Prunus avium* in the French NFI species, I reject that proposition, and choose *P. amygdalus* instead. There are also 5 NAs in the matched species. Three are explainable (`input_name` is either NA itself, Conifer, or Broadleaf!), and two can be found with fuzzy matching. I accept the fuzzy matching for *Citrus aurantium*, and reject the fuzzy matching of *Quercus crenata* to check the matching of *Quercus x crenata* instead.
-
-```{r}
-#| results: hold
-## Review (and reject) the proposition on Prunus dulcis
-(taxify_ids(corrected_sp_fr) |> setDT())[input_name == "Prunus dulcis"]
-
-setDT(corrected_sp_fr)
-corrected_sp_fr[input_name == "Prunus dulcis", c("accepted_name", "accepted_id") := .("Prunus amygdalus", 2917141)]
-
-## Check the NAs and try matching with fuzzy
-NAs_check = taxify(x = corrected_sp_fr[is.na(matched_name), input_name], backbone = "wcvp",
-	fuzzy = TRUE, verbose = FALSE)
-(taxify_ids(NAs_check) |> setDT())[input_name == "Quercus crenata"]
-taxify(x = "Quercus x crenata", backbone = "wcvp", fuzzy = TRUE, verbose = FALSE)
-
-# Manually adding the problematic species
-corrected_sp_fr[input_name == "Citrus aurantium", c("accepted_name", "accepted_id") := .("Citrus × aurantium", 2723957)]
-corrected_sp_fr[input_name == "Quercus crenata", c("accepted_name", "accepted_id") := .("Quercus × hispanica", 173081)]
-
-## Merge the harmonised names with species_dt_fr
-species_dt_fr = merge.data.table(species_dt_fr,
-	corrected_sp_fr[, .(input_name, accepted_name, accepted_id, accepted_ids)],
-	by.x = "speciesName_sci", by.y = "input_name", all.x = TRUE)
-
-species_dt_fr[, .(speciesName_sci, code, accepted_name, accepted_ids)] |>
-	gt() |>
-	tab_header(title = "Final list of species in France") |>
-	cols_label(
-		speciesName_sci = "NFI species",
-		code = "NFI code",
-		accepted_name = "Accepted name (WCVP)",
-		accepted_ids = "Matching codes (WCVP)") |>
-	tab_style(
-		locations = cells_column_labels(columns = everything()),
-		style = list(
-			cell_text(color = "#0F7BA2", weight = "bold")
-		)) |>
-	tab_style(
-		locations = cells_body(rows = speciesName_sci != accepted_name),
-		style = list(
-			cell_fill(color = "#FAB255")
-		)) |>
-	tab_style(
-		locations = cells_body(rows = is.na(accepted_name)),
-		style = list(
-			cell_fill(color = "#DD5129"),
-			cell_text(weight = "bold")
-		)) |>
-	tab_options(
-		table.border.top.style = "none",
-		table.border.bottom.style = "none", 
-		heading.border.bottom.style = "none",
-		column_labels.border.top.style = "none",
-		table_body.hlines.style = "none") |>
-	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
-```
-
-#### Subset
-
-```{r}
-keep_species %in% species_dt_fr[, accepted_name]
-aa = tree_dt_fr[speciesName_sci %in% keep_species]
-
+if (any(keep_species %notin% species_dt_fr[, accepted_name]))
+	warning("Some desired species are missing! Check that it is truly the case, and not a misspelled name")
+	
+tree_dt_fr = tree_dt_fr[accepted_name %in% keep_species]
 ```
 
 ### Coordinates
@@ -1388,8 +1423,50 @@ coords_fr = vect(unique(tree_dt_fr[, .(XL, YL)]),
 	geom = c("XL", "YL"),
 	crs = "EPSG:27572")
 
+filename = paste0(data_path_save, "coords_fr.gpkg")
+if (!file.exists(filename))
+	writeVector(coords_fr, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
+
+# coords_fr = vect(filename)
+
 fr = project(vect(inventR::france), "EPSG:2154")
 plot(fr, col = "#FAB25588", axes = FALSE)
 points(coords_fr, pch = 19, cex = 0.1)
+```
+
+## Merge the three datasets
+
+```{r}
+#### Merging...
+## ...species
+species_dt = rbindlist(list(Germany = species_dt_de[, .(code, accepted_name, accepted_id, accepted_ids)],
+	Sweden = species_dt_se[, .(code, accepted_name, accepted_id, accepted_ids)],
+	France = species_dt_fr[, .(code, accepted_name, accepted_id, accepted_ids)]),
+	idcol = "country") |>
+	setkey(accepted_name, country)
+
+## ...coordinates
+# Project everything to EPSG:3035
+coords_de = coords_jonathan
+crs(coords_jonathan, describe = TRUE)
+ext(coords_jonathan)
+
+coords_fr = project(coords_fr, "EPSG:3035")
+crs(coords_fr, describe = TRUE)
+ext(coords_fr)
+
+coords = rbind(coords_de, coords_fr)
+
+plot(coords)
+
+
+
+world = vect("~/work/database/shapefile/CNTR_RG_10M_2024_3035.gpkg")
+europe = vect("~/work/database/shapefile/NUTS_RG_10M_2024_3035.shp/NUTS_RG_10M_2024_3035.shp")
+europe = europe[europe$LEVL_CODE == 0, ]
+
+plot(europe[europe$LEVL_CODE == 0, ])
+points(coords_de, pch = 19, cex = 0.2, col = "#DD5129")
+points(coords_fr, pch = 19, cex = 0.2, col = "#0F7BA2")
 ```
 
