@@ -261,6 +261,7 @@ species_dt_de = unique(species_dt_de)
 #### Tree status
 
 ```{r}
+#| results: hold
 #### Tree status
 ## General status
 tree_status_tab = unlist(ls_paths_lookup[["/lookup_tree_status"]][["get"]][["tags"]])
@@ -301,6 +302,29 @@ status_info[.(c(10, 11, 1111)), status_simplif := "not_sampled"]
 # Failed trees
 status_info[.(c(2002, 2007, 2008, 2012, 2017, 2022)), status_simplif := "failed"]
 
+# Print table
+gt(status_info) |>
+	tab_header(title = "Classification of tree sampling status") |>
+	cols_label(
+		status_simplif = "Simplified classification",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_footnote(
+		footnote = "Done by me, nothing official here!",
+		locations = cells_column_labels(columns = "status_simplif")) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+
 #### Specification for dead trees
 dead_tab = unlist(ls_paths_lookup[["/lookup_dead_wood_type"]][["get"]][["tags"]])
 
@@ -314,6 +338,28 @@ dead_info = request(endpoint) |>
 	req_perform() |>
 	resp_body_json(simplifyVector = TRUE) |>
 	setDT()
+
+dead_info = dead_info[, .(code, name_de, name_en)] |>
+	setorder(code)
+
+gt(dead_info) |>
+	tab_header(title = "Classification of dead trees") |>
+	cols_label(
+		name_de = "Original description",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
 
 #### Specification for stem form and breakage
 ## Form
@@ -338,6 +384,30 @@ break_info[.(0), break_simplif := "not_broken"]
 break_info[.(1), break_simplif := "broken_top"]
 break_info[.(2), break_simplif := "broken_crown"]
 
+# Print table
+gt(break_info) |>
+	tab_header(title = "Classification of living tree status") |>
+	cols_label(
+		break_simplif = "Simplified classification",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_footnote(
+		footnote = "Done by me, nothing official here!",
+		locations = cells_column_labels(columns = "break_simplif")) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+
+
 ## Breakage
 current_tab = unlist(ls_paths_lookup[["/lookup_stem_form"]][["get"]][["tags"]])
 
@@ -361,6 +431,145 @@ form_info[.(1), form_simplif := "straight"]
 form_info[.(2), form_simplif := "forked"]
 form_info[.(3), form_simplif := "twin"]
 form_info[.(c(4, 5, 6)), form_simplif := "dead_1987"]
+
+# Print table
+gt(form_info) |>
+	tab_header(title = "Classification of tree form") |>
+	cols_label(
+		form_simplif = "Simplified classification",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_footnote(
+		footnote = "Done by me, nothing official here!",
+		locations = cells_column_labels(columns = "form_simplif")) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+```
+
+#### Plot status
+
+Plots have different management types. I collect here the information corresponding to the `management_type` codes.
+
+```{r}
+#| results: hold
+#### Plot status
+## management type
+current_tab = unlist(ls_paths_lookup[["/lookup_management_type"]][["get"]][["tags"]])
+
+management_info = request(endpoint) |>
+	req_url_path_append(current_tab) |>
+	req_headers(
+		apikey = apikey,
+		Accept = "application/json",
+		`Accept-Profile` = "lookup"
+	) |>
+	req_perform() |>
+	resp_body_json(simplifyVector = TRUE) |>
+	setDT()
+
+management_info = management_info[, .(code, name_de, name_en)] |>
+	setorder(code)
+
+gt(management_info) |>
+	tab_header(title = "Management types") |>
+	cols_label(
+		name_de = "Original description",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+
+## Stand structure
+current_tab = unlist(ls_paths_lookup[["/lookup_stand_structure"]][["get"]][["tags"]])
+
+stand_info = request(endpoint) |>
+	req_url_path_append(current_tab) |>
+	req_headers(
+		apikey = apikey,
+		Accept = "application/json",
+		`Accept-Profile` = "lookup"
+	) |>
+	req_perform() |>
+	resp_body_json(simplifyVector = TRUE) |>
+	setDT()
+
+stand_info = stand_info[, .(code, name_de, name_en)] |>
+	setorder(code)
+
+gt(stand_info) |>
+	tab_header(title = "Stand classification") |>
+	cols_label(
+		name_de = "Original description",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+
+## Terrain
+current_tab = unlist(ls_paths_lookup[["/lookup_terrain_form"]][["get"]][["tags"]])
+
+terrain_info = request(endpoint) |>
+	req_url_path_append(current_tab) |>
+	req_headers(
+		apikey = apikey,
+		Accept = "application/json",
+		`Accept-Profile` = "lookup"
+	) |>
+	req_perform() |>
+	resp_body_json(simplifyVector = TRUE) |>
+	setDT()
+
+terrain_info = terrain_info[, .(code, name_de, name_en)] |>
+	setorder(code)
+
+gt(terrain_info) |>
+	tab_header(title = "Terrain classification") |>
+	cols_label(
+		name_de = "Original description",
+		name_en = "Official translation",
+		code = "NFI code") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)) |>
+	tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
 ```
 
 ### Query tree data
@@ -430,6 +639,7 @@ for (current_path in table_dt[, path])
 	str = resp_header(temp, "content-range")
 	lim = stri_sub(str, from = stri_locate_first(str, regex = "/")[, "end"] + 1)
 	n_rows[current_path, n := as.integer(lim)]
+	Sys.sleep(0.5) # Otherwise, the connection is sometimes rejected (too fast maybe)
 }
 ```
 
@@ -539,7 +749,7 @@ if (check_na)
 }
 
 cols = c("cluster_id", "plot_name", "id", "interval_name", "acquisition_date", "management_type",
-	"stand_age", "stand_structure", "terrain_slope")
+	"stand_age", "stand_structure", "terrain_slope", "terrain_form")
 plot_dt = full_req[["/plot"]][, ..cols] |>
 	setnames(old = "id", new = "plot_id") |>
 	merge.data.table(y = cluster_dt, by = "cluster_id")
@@ -650,7 +860,7 @@ if (check_na | tree_dt_de[is.na(break_simplif), .N] == 0)
 
 ### Check diameters at breast height NAs
 
-There are `NAs` in the dbh. I found that sampled trees all have a dbh
+There are `NAs` in the dbh. I found that sampled trees all have a dbh.
 
 ```{r}
 #| results: hold
@@ -680,6 +890,18 @@ Following Jonathan's advice, I should focus on two species, *Fagus sylvatica* an
 3. Trees measured at least twice (after filtering for everyhting else!)
 4. Tree with diameter measured at breast height (130 cm)
 5. Trees that are consistent in terms of species
+
+Note that local länder censuses (column `interval_name`, values `ci2008` and `ci2017`) do not record the management type, which are therefore `NAs`. I decided to fill these `NAs` using the `data.table::nafill` function. It scans top-down within a group and uses either the last encountered non-NA value (using option 'locf' for *last observed carried forward*) or the next encountered non-NA value (using option 'nocb' for *next observed carried backward*) to fill NAs. Here is a small example (inspired from [the documentation](https://search.r-project.org/CRAN/refmans/data.table/html/nafill.html))
+
+```{r}
+#| output: false
+x = c(1, NA, NaN, 3, NaN, NA, 4)
+dt = data.table(v1 = x, v2 = data.table::shift(x)/2, v3 = data.table::shift(x, -1L)/2)
+dt2 = copy(dt)
+dt3 = copy(dt)
+setnafill(dt2, "nocb")
+setnafill(dt3, "locf")
+```
 
 ```{r}
 #| output: false
@@ -714,11 +936,53 @@ tree_dt_de = tree_dt_de[break_simplif %in% c("not_broken")]
 
 tree_dt_de = tree_dt_de[!(damage_dead)]
 
+## ... at the management level
+# Check NAs
+tree_dt_de[, .N, by = management_type]
+tree_dt_de[is.na(management_type), .N, by = interval_name] # Only non-BWI census
+
+# Fill the NAs, using the BWI-census information via last/next observed carried forward/backward
+tree_dt_de[, management_type := nafill(management_type, type = "locf"), by = .(cluster_id, plot_name)]
+tree_dt_de[, management_type := nafill(management_type, type = "nocb"), by = .(cluster_id, plot_name)]
+
+tree_dt_de = tree_dt_de[(management_type %in% c(1, 2))] # Remove coppice stuff
+
 ## ... at the measurement level
 tree_dt_de[, n_measure := .N, by = .(cluster_id, plot_name, tree_number)]
 
 tree_dt_de = tree_dt_de[n_measure > 1]
 tree_dt_de[, n_measure := NULL]
+```
+
+### Extract coordinates for Jonathan {#sec-coords_de_jonathan}
+
+As mentionned above, I keep all the points where at least one of the following species is available: *Abies alba*, *Betula pendula*, *Fagus sylvatica*, *Picea abies*, *Pinus sylvestris*, *Quercus robur*, or *Quercus petraea*.
+
+.
+::: {.callout-note}
+
+## Column `plot_id`
+
+Note that there is a column `plot_id`, which is a foreign key of `tree` in order to join with the table `plot` in the German DB. I now remove that column (since the join is already done), and redefine it as the combination of `cluster_id` and `plot_name` (remember that there are four plots per cluster in the German NFI).
+
+:::
+
+
+```{r}
+#### Extract coordinates of the final dataset
+## Redefine plot id, as specified in the note above
+tree_dt_de[, plot_id := NULL]
+tree_dt_de[, plot_id := paste(cluster_id, plot_name, sep = "_")]
+
+## Coordinates
+keep_cols = c("plot_id", "x_epsg_3035", "y_epsg_3035", "terrain_slope", "terrain_form")
+coords_jonathan = vect(unique(tree_dt_de[, ..keep_cols]),
+	geom = c("x_epsg_3035", "y_epsg_3035"),
+	crs = paste(info[, authority], info[, code], sep = ":"))
+
+filename = paste0(data_path_save, "coords_jonathan-deutschland.gpkg")
+if (!file.exists(filename))
+	writeVector(coords_jonathan, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
 ```
 
 ### Reshape data
@@ -728,24 +992,14 @@ I compute growth and check if growth is positive. Given that trees are measured 
 ```{r}
 #### Dcast data set
 ## Create/rename/remove columns
-# plot_id
-tree_dt_de[, plot_id := paste(cluster_id, plot_name, sep = "_")]
-
 # tree_id and census
 setnames(tree_dt_de, old = c("tree_number", "acquisition_date"), new = c("tree_id", "census"))
 
 # Order trees by unique id and date for computation
-setkey(tree_dt_de, unique_id, census)
+# setkey(tree_dt_de, unique_id, census)
 
-# Remove some columns, sort out. stem_height is almost NA 92% of the time...
-rm_cols = c("stem_breakage", "stem_form", "tree_species", "tree_status",
-	"inspire_grid_cell", "plot_id", "dbh_height", "damage_dead",
-	"deadwood_used", "is_training", "status_simplif", "stem_height")
-
-tree_dt_de[, (rm_cols) := NULL] |> setcolorder()
-
-if (!isTRUE(all.equal(key(tree_dt_de), c("unique_id", "census"))))
-	stop("tree_dt_de must be sorted by individual and time within individuals")
+# if (!isTRUE(all.equal(key(tree_dt_de), c("unique_id", "census"))))
+# 	stop("tree_dt_de must be sorted by individual and time within individuals")
 
 # Casting to date format
 tree_dt_de[, census := as.Date(census, format = "%Y-%m-%d")]
@@ -758,100 +1012,29 @@ max_visits = tree_dt_de[, max(visit)]
 tree_dt_de[, dbh_m := dbh/1000]
 tree_dt_de[, tree_height_m := tree_height/10]
 
-## dcast data
-tree_dt_de = data.table::dcast(data = tree_dt_de,
-	formula = unique_id + accepted_name + x_epsg_3035 + y_epsg_3035 ~ visit,
-	value.var = c("dbh_m", "tree_height_m", "census"))
+# de_save_2 = copy(tree_dt_de)
+# tree_dt_de = copy(de_save_2)
 
 ## Save data set
 filename = paste0(data_path_save, "tree-de.rds")
 if (!file.exists(filename))
-{
 	saveRDS(tree_dt_de, filename)
-} else{
-	tree_dt_de = readRDS(filename)
-}
-```
 
-### Extract coordinates for Jonathan {#sec-coords_de_jonathan}
+# Remove some columns, sort out. stem_height is almost NA 92% of the time...
+rm_cols = c("break_simplif", "cluster_id", "damage_dead", "dbh", "dbh_height", "deadwood_used",
+	"form_simplif", "inspire_grid_cell", "interval_name", "is_training", "management_type",
+	"plot_name", "stand_age", "stand_structure", "status_simplif", "stem_breakage", "stem_form",
+	"stem_height", "terrain_form", "terrain_slope", "tree_age", "tree_height", "tree_species",
+	"tree_status", "unique_id", "x_epsg_3035", "y_epsg_3035")
 
-As mentionned above, I keep all the points where at least one of the following species is available: *Abies alba*, *Betula pendula*, *Fagus sylvatica*, *Picea abies*, *Pinus sylvestris*, *Quercus robur*, or *Quercus petraea*.
+tree_dt_de[, (rm_cols) := NULL] |>
+	setkey(plot_id, tree_id, census) |>
+	setcolorder()
 
-```{r}
-## Extract coordinates of the final dataset
-coords_jonathan = vect(unique(tree_dt_de[, .(x_epsg_3035, y_epsg_3035)]),
-	geom = c("x_epsg_3035", "y_epsg_3035"),
-	crs = paste(info[, authority], info[, code], sep = ":"))
-
-filename = paste0(data_path_save, "coords_jonathan-deutschland.gpkg")
-if (!file.exists(filename))
-{
-	writeVector(coords_jonathan, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
-} else{
-	coords_jonathan = vect(filename)
-}
-```
-
-### Few plots
-
-```{r}
-#| fig-cap: Species-specific densities of annual growth in mm/yr
-#| label: fig-densities_de
-#| fig-subcap: 
-#|   - Broadleaves
-#|   - Conifers
-#| layout-ncol: 2
-#### Species specific plots of density
-rg = tree_dt_de[, quantile(annual_growth_mm, na.rm = TRUE, prob = c(0.005, 0.995))]
-data_plot = tree_dt_de[(rg["0.5%"] < annual_growth_mm) & (annual_growth_mm < rg["99.5%"])]
-
-densities_sp = data_plot[, {
-	d = density(annual_growth_mm)
-	.(x = d$x, y = d$y)
-}, by = accepted_name] |>
-	setkey(accepted_name)
-
-ls_colours = MetBrewer::met.brewer(name = "Archambault", n = 7, type = "discrete")[1:7]
-names(ls_colours) = keep_species
-
-x_rg = densities_sp[, range(x)]
-y_rg = densities_sp[, range(y)]
-
-## Broadleaves
-broadleaves = c("Betula pendula", "Fagus sylvatica", "Quercus robur", "Quercus petraea")
-
-plot(0, type = "n", xlim = x_rg, ylim = y_rg, axes = FALSE,
-	xlab = "Annual growth (in mm/yr)", ylab = "Density")
-
-for(sp in broadleaves)
-{
-	lines(densities_sp[.(sp), x], densities_sp[.(sp), y], lwd = 4, col = ls_colours[sp])
-	polygon(c(densities_sp[.(sp), x], rev(densities_sp[.(sp), x])),
-		c(densities_sp[.(sp), y], rep(0, length(densities_sp[.(sp), y]))),
-		col = paste0(ls_colours[sp], 66), lty = 0)
-}
-
-legend("topright", legend = broadleaves, fill = ls_colours[broadleaves], bty = "n")
-axis(1)
-axis(2, las = 1)
-
-## Conifers
-conifers = c("Abies alba", "Picea abies", "Pinus sylvestris")
-
-plot(0, type = "n", xlim = x_rg, ylim = y_rg, axes = FALSE,
-	xlab = "Annual growth (in mm/yr)", ylab = "Density")
-
-for(sp in conifers) # Conifers
-{
-	lines(densities_sp[.(sp), x], densities_sp[.(sp), y], lwd = 4, col = ls_colours[sp])
-	polygon(c(densities_sp[.(sp), x], rev(densities_sp[.(sp), x])),
-		c(densities_sp[.(sp), y], rep(0, length(densities_sp[.(sp), y]))),
-		col = paste0(ls_colours[sp], 66), lty = 0)
-}
-
-legend("topright", legend = conifers, fill = ls_colours[conifers], bty = "n")
-axis(1)
-axis(2, las = 1)
+## dcast data
+tree_dt_de = data.table::dcast(data = tree_dt_de,
+	formula = plot_id + tree_id + accepted_name ~ visit,
+	value.var = c("dbh_m", "tree_height_m", "census"))
 ```
 
 ## Sweden
@@ -1415,7 +1598,9 @@ tree_dt_fr = data.table::dcast(data = tree_dt_fr, formula = IDP + A + XL + YL ~ 
 
 ## Clean and rename
 # Remove HTOT_2, as tree height is never remeasured
-tree_dt_fr[, all(is.na(HTOT_2))]
+if (!tree_dt_fr[, all(is.na(HTOT_2))])
+	stop("I assumed that every tree height at the second census is NA, but that seems not true! Check HTOT_2")
+
 tree_dt_fr[, HTOT_2 := NULL]
 tree_dt_fr[, accepted_name_2 := NULL]
 
@@ -1451,6 +1636,7 @@ if (!file.exists(filename))
 ## Merge the three datasets
 
 ```{r}
+#| results: hold
 #### Merging...
 ## ...species
 species_dt = rbindlist(list(Germany = species_dt_de[, .(code, accepted_name, accepted_id, accepted_ids)],
@@ -1463,18 +1649,58 @@ filename = paste0(data_path_save, "harmonised_species.rds")
 if (!file.exists(filename))
 	saveRDS(species_dt, filename)
 
+species_dt[(accepted_name %in% keep_species)] |>
+	dcast(formula = accepted_name + accepted_id + accepted_ids ~ country, value.var = "code",
+	fun.aggregate = paste, collapse = "|") |>
+	gt() |>
+	tab_header(title = "Species code for the seven species of interest") |>
+	tab_footnote(
+		footnote = "Germany as multiple codes due to the first inventory in West Germany only",
+		locations = cells_column_labels(columns = "Germany")) |>
+	tab_footnote(
+		footnote = "WCVP: World Checklist of Vascular Plants",
+		locations = cells_column_labels(columns = contains(match = "_id"))) |>
+	cols_label(
+		accepted_name = "Scientific name",
+		accepted_id = "Selected id WCVP",
+		accepted_id = "All ids WCVP") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)
+	) |> tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+
 ## ...coordinates
 # Project everything to EPSG:3035
 coords_de = project(coords_jonathan, "EPSG:3035")
 coords_fr = project(coords_fr, "EPSG:3035")
 
 coords = rbind(coords_de, coords_fr)
-bbox_data = ext(coords)
+bbox_data = ext(coords) + c(50000, 50000, 50000, 50000)
 
 europe = vect("~/work/database/shapefile/NUTS_RG_10M_2024_3035.shp/NUTS_RG_10M_2024_3035.shp")
+andorre = vect("~/work/database/shapefile/europe/france/andorre/ad.shp") |>
+	aggregate() |>
+	project("EPSG:3035")
 
-plot(europe[europe$LEVL_CODE == 0, ], axes = FALSE, box = FALSE, buffer = FALSE,
-	xlim = bbox_data[1:2], ylim = bbox_data[3:4], mar = c(0, 0, 0, 0))
+
+# Colours "old map style"
+parchment = "#F1E6CE"
+land = "#E5D5B5"
+borders = "#8B7355"
+ocean = "#D6E2DF"
+
+plot(europe[europe$LEVL_CODE == 0, ], col = land, border = borders, background = ocean,
+	lwd = 1, axes = FALSE, box = FALSE, buffer = FALSE, xlim = bbox_data[1:2],
+	ylim = bbox_data[3:4], mar = c(0, 0, 0, 0))
+plot(andorre, col = land, border = borders, add = TRUE)
 points(coords_de, pch = 19, cex = 0.08, col = "#DD5129")
 points(coords_fr, pch = 19, cex = 0.08, col = "#0F7BA2")
 
@@ -1483,12 +1709,49 @@ if (!file.exists(filename))
 	writeVector(coords, filename, overwrite = TRUE, options = "ENCODING=UTF-8")
 ```
 
-I compute the growth, then I melt the data to have them long format (for stan language).
+### Compute growth
+
+I compute the growth, then I melt the data to have them long format (for stan language). As I want to be able to do it dynamically for the German dataset (remember, there are `{r} max_visits` censuses, so I must compute up to `{r} max_visits - 1` growths). For this the best is to [program on data table](https://r-datatable.com/articles/datatable-programming.html) directly. There is a dedicated chapter on Computing on the language in [R language manual](https://cran.r-project.org/doc/manuals/r-release/R-lang.html#Computing-on-the-language). Although it is not necessary for programming on *data.table*, it shows a powerful feature of R language!
+
+Here, I use the `data.table::substitute2` function to transform the call subset(data, col == val) into subset(iris, Species == "setosa") by substituting data, col, and val with their original names (or values) from their parent environment. Note that because I operate at the level of language objects, and don’t have to resort to string manipulation, this is called 'computing on the language'.
 
 ```{r}
+#### Compute growth
+## Tool functions
+# Compute difference for dates or for double
+delta = function(a, b)
+{
+	if (inherits(a, "Date"))
+	{
+		if (!inherits(b, "Date"))
+			stop("'a' is a date and so should 'b'")
+		
+		return(as.numeric(b - a)/365.25)
+	}
+
+	return(b - a)
+}
+
+# Function to divide
+div = function(a, b) return(a/b)
+
+# de_save = copy(tree_dt_de)
+# fr_save = copy(tree_dt_fr)
+# tree_dt_de = copy(de_save)
+# tree_dt_fr = copy(fr_save)
+
 #### Compute growth...
 ## ... on the German datasset
-tree_dt_de[]
+for (i in seq_len(max_visits - 1))
+{
+	tree_dt_de[, out := 1000*inner(var1, var2)/inner(var3, var4),
+		env = list(inner = "delta",
+			var1 = paste0("dbh_m_", i), var2 = paste0("dbh_m_", i + 1),
+			var3 = paste0("census_", i), var4 = paste0("census_", i + 1),
+			out = paste0("avg_annual_growth_mm_", i)
+		)
+	]
+}
 
 ## ... on the Swedish datasset (tree inventory)
 
@@ -1496,10 +1759,89 @@ tree_dt_de[]
 ## ... on the Swedish datasset (ring-width)
 
 
-## ... on the French datasset
+## ... on the French datasset (no need to melt, as there is only one growth per individual)
+tree_dt_fr[, growth_mm_1 := 1000*365.25*(dbh_m_2 - dbh_m_1)/as.numeric(census_2 - census_1)]
+```
 
-#### Binding all datasets
+### Reshape data
+
+I melt the data, harmonise the columns to obtain a unique plot identifier, tree identifier within plot, the dates, dbh and heights (when available), and average annual growth (in mm).
+
+```{r}
+#### Reshape German data
+## Define a unique plot identifier, plot_id
+tree_dt_de[, plot_id := paste0()]
+```
+
+### Binding data
+```{r}
+#### Binding the data
 trees_dt = rbindlist(tree_dt_fr, tree_dt_de)
 ```
 
 ## Retrieve climate data
+
+
+
+### Few plots
+
+```{r}
+#| fig-cap: Species-specific densities of annual growth in mm/yr
+#| label: fig-densities_de
+#| fig-subcap: 
+#|   - Broadleaves
+#|   - Conifers
+#| layout-ncol: 2
+#### Species specific plots of density
+rg = tree_dt_de[, quantile(annual_growth_mm, na.rm = TRUE, prob = c(0.005, 0.995))]
+data_plot = tree_dt_de[(rg["0.5%"] < annual_growth_mm) & (annual_growth_mm < rg["99.5%"])]
+
+densities_sp = data_plot[, {
+	d = density(annual_growth_mm)
+	.(x = d$x, y = d$y)
+}, by = accepted_name] |>
+	setkey(accepted_name)
+
+ls_colours = MetBrewer::met.brewer(name = "Archambault", n = 7, type = "discrete")[1:7]
+names(ls_colours) = keep_species
+
+x_rg = densities_sp[, range(x)]
+y_rg = densities_sp[, range(y)]
+
+## Broadleaves
+broadleaves = c("Betula pendula", "Fagus sylvatica", "Quercus robur", "Quercus petraea")
+
+plot(0, type = "n", xlim = x_rg, ylim = y_rg, axes = FALSE,
+	xlab = "Annual growth (in mm/yr)", ylab = "Density")
+
+for(sp in broadleaves)
+{
+	lines(densities_sp[.(sp), x], densities_sp[.(sp), y], lwd = 4, col = ls_colours[sp])
+	polygon(c(densities_sp[.(sp), x], rev(densities_sp[.(sp), x])),
+		c(densities_sp[.(sp), y], rep(0, length(densities_sp[.(sp), y]))),
+		col = paste0(ls_colours[sp], 66), lty = 0)
+}
+
+legend("topright", legend = broadleaves, fill = ls_colours[broadleaves], bty = "n")
+axis(1)
+axis(2, las = 1)
+
+## Conifers
+conifers = c("Abies alba", "Picea abies", "Pinus sylvestris")
+
+plot(0, type = "n", xlim = x_rg, ylim = y_rg, axes = FALSE,
+	xlab = "Annual growth (in mm/yr)", ylab = "Density")
+
+for(sp in conifers) # Conifers
+{
+	lines(densities_sp[.(sp), x], densities_sp[.(sp), y], lwd = 4, col = ls_colours[sp])
+	polygon(c(densities_sp[.(sp), x], rev(densities_sp[.(sp), x])),
+		c(densities_sp[.(sp), y], rep(0, length(densities_sp[.(sp), y]))),
+		col = paste0(ls_colours[sp], 66), lty = 0)
+}
+
+legend("topright", legend = conifers, fill = ls_colours[conifers], bty = "n")
+axis(1)
+axis(2, las = 1)
+```
+
