@@ -1319,7 +1319,7 @@ if (!dir.exists(paste0(data_path_orig, orig_folder)))
 #### Get information
 ## Columns' metadata
 col_def = fread(paste0(data_path_orig, orig_folder, "metadonnees.csv"), skip = 18, header = FALSE, sep = ";",
-	dec = ",", nrows = 162)[, V4 := NULL] |>
+	dec = ",", nrows = 162, drop = 4) |>
 	setnames(new = c("column_name", "short_descr", "description"))
 
 ## Species
@@ -1333,6 +1333,43 @@ tree_dt_fr = fread(paste0(data_path_orig, orig_folder, "ARBRE.csv")) |>
 
 ## Plot information (including coordinates)
 coords = fread(paste0(data_path_orig, orig_folder, "PLACETTE.csv"))
+plot_ecology = fread(paste0(data_path_orig, orig_folder, "ECOLOGIE.csv"))
+
+## Code descriptions for encoded variables
+# List units and there range
+unit_descr = fread(paste0(data_path_orig, orig_folder, "metadonnees.csv"), skip = 183,
+		header = FALSE, sep = ";", dec = ",", nrows = 239, drop = 7) |>
+	setnames(new = c("variable_name", "unit_name", "range", "type", "definition", "explanation"))
+
+# Reshape the range
+unit_descr[, loc := stri_locate_first(range, regex = "-")[, "start"]]
+if (unit_descr[, all(loc == 6)])
+{
+	unit_descr[, range_min := as.integer(stri_sub(str = range, to = 4))]
+	unit_descr[, range_max := as.integer(stri_sub(str = range, from = stri_locate_first(range, regex = "-")[, "end"] + 2))]
+
+	unit_descr[, loc := NULL]
+	unit_descr[, range := NULL]
+
+	if (unit_descr[, any(is.na(range_min))])
+		stop("There should not be NAs in range_min")
+	
+	if (unit_descr[, min(range_min)] < 2005)
+		stop("The minimim range should be 2005, the starting year of the new method for the French NFI")
+} else {
+	stop("It seems that you need to manually set up the algorithm to extract variables' range")
+}
+
+setkey(unit_descr, variable_name)
+
+# List codes associated to units. Note that eejits put " ; " in strings, which artificially creates columns!
+filename = paste0(data_path_orig, orig_folder, "metadonnees.csv")
+text = stri_replace_all_regex(readLines(filename, encoding = "UTF-8"),
+	"\\s+;\\s*|\\s*;\\s+", ", ")
+
+code_descr = fread(text = text, skip = 426, header = FALSE, sep = ";", dec = ",", drop = 5) |>
+	setnames(new = c("unit_name", "code", "definition", "explanation")) |>
+	setkey(unit_name)
 ```
 
 ### Reshape the data
@@ -1344,12 +1381,23 @@ I add to the tree data the species scientific names according to `taxify`, the p
 ```{r}
 #### Select columns of interest...
 ## ...of coords
-keep_cols = c("CAMPAGNE", "IDP", "XL", "YL", "DATEPOINT", "VISITE", "CSA")
+keep_cols = c("CAMPAGNE", "IDP", "XL", "YL", "DATEPOINT", "VISITE", "CSA", "NINCID",
+	"INCID", "SVER", "SFO", "DC", "PRELEV5")
 
 if (any(keep_cols %notin% colnames(coords)))
 	stop(paste0("Some columns are missingin <", data_path_orig, orig_folder, "PLACETTE.csv>"))
 
 coords = coords[, ..keep_cols]
+
+## ...of plot_ecology, CAMPAGNE is useless as ecology is only evaluated at first visit
+keep_cols = c("IDP", "DATEECO", "OBSDATE", "OBSTOPO", "EXPO", "PENT2")
+
+if (any(keep_cols %notin% colnames(plot_ecology)))
+	stop(paste0("Some columns are missingin <", data_path_orig, orig_folder, "PLACETTE.csv>"))
+
+plot_ecology = plot_ecology[, ..keep_cols]
+
+coords = merge.data.table(coords, plot_ecology, by = "IDP", all.x = TRUE)
 
 ## ...of species scientific names
 keep_cols = c("code", "speciesName_sci")
@@ -1457,7 +1505,6 @@ species_dt_fr[, .(speciesName_sci, code, accepted_name, accepted_ids)] |>
 	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
 ```
 
-
 ```{r}
 ## Merging
 tree_dt_fr = tree_dt_fr |>
@@ -1469,7 +1516,7 @@ tree_dt_fr = tree_dt_fr |>
 
 I want to keep trees that have been measured twice at breast height, that are alive at both measurements, not damaged, and not pollarded trees.
 
-::: {.callout-tip}
+::: {#tip-veget .callout-tip}
 
 ## Variables `VEGET` and `VEGET5`
 
@@ -1478,7 +1525,7 @@ These two variables were a bit counter-intuitive to me. When a tree is measure t
 #| eval: false
 tree_dt_fr = tree_dt_fr[(VEGET == 0) & (VEGET5 == 0)]
 ```
-where `0` is the code to represenet standing living tree, as you will get an empty result! Actually, the best is to take trees that have `VEGET5 == 0`, as we can resonnably assume a tree alive at his second measurement used to be alive at the first census.
+where `0` is the code to represent standing living tree, as you will get an empty result! Actually, the best is to take trees that have `VEGET5 == 0`, as we can resonnably assume a tree alive at his second measurement used to be alive at the first census.
 
 :::
 
@@ -1488,11 +1535,76 @@ where `0` is the code to represenet standing living tree, as you will get an emp
 
 Variables are often changing, some are added, others can be removed. Among the variables I used to filter the data, some evolved, such as:
 
-- `MES_C13`: started in 2016, so it is `NA` before. Up to 2018 (included), it was only measured for `VEGET = 0`, and then taken for all the trees.
-- `FORME`: lasted between 2005 and 2013. For 2005 and 2006, it was taken only for trees with a seed origin (*i.e.,* `ORI = 1`), alive or damaged (*i.e.,* for `VEGET = 0 or Z`) and in forests other than poplar groves (*i.e.,* for `CSA = 1 or 3`). Then, from 2007 and up to 2013, it was taken for forests including poplar groves (*i.e.,* for `CSA = 1,2, 3, or 5`), regardless of the origin (*i.e.,* `ORI = 0, 1, or 2`), but only for standing living trees (*i.e.,* for `VEGET = 0`).
-- `TETARD`: Replaces `FORME` from 2014 and up to 2018 and takes the value 1 for pollarded trees. Nothing has replaced this variable after 2018, so there are potential pollarded trees, although it is quite rare to meet them in forests!
 - `ACCI`: This variable should always be measured for trees with `VEGET = 0`. However, there are `{r} tree_dt_fr[is.na(ACCI) & (VEGET == 0), .N]` trees for which it is `NA` despite `VEGET = 0`. These individuals are mostly from 2005 and 2006, *i.e.,* the first campaigns, and after 2013 there is no NAs anymore. Having no information (and enough data!), I decided to remove these trees, even though trees with an accident are quite rare (less than 3% occurence among living trees), *i.e.,* most NAs are likely non-accidented trees. Note that at the second visit, `ACCI` seems to not be recorded.
+- `DC`: Details on cut. In 2005 and 2006, the field was left empty when there was no cut. However, it seems to be filled  by zeros in the dataset! From 2007, no cut is represented by the code `0`. This variable changed a lot, from 2005 to 2007, I keep zeros only. From 2008 to 2014, I keep 0 and 9 (punctual cut, which I hope sporadic)! From 2015, I keep 0 and 4 (less than 15% stand cut).
+- `FORME`: lasted between 2005 and 2013. For 2005 and 2006, it was taken only for trees with a seed origin (*i.e.,* `ORI = 1`), alive or damaged (*i.e.,* for `VEGET = 0 or Z`) and in forests other than poplar groves (*i.e.,* for `CSA = 1 or 3`). Then, from 2007 and up to 2013, it was taken for forests including poplar groves (*i.e.,* for `CSA = 1,2, 3, or 5`), regardless of the origin (*i.e.,* `ORI = 0, 1, or 2`), but only for standing living trees (*i.e.,* for `VEGET = 0`). It is replaced by `FORME` in 2014.
+- `INCID`: Started in 2009, with 0 meaning no damage and then by classes of 25%. It measures the severity of any disturbance that may have occurred on a site over the past five years, including fires, windthrow, sudden tree mortality caused by drought or disease, and other disturbances of non-human origin. Only taken at the first census. Important: From 2016, they removed the class 0 as they found it redundant with `NINCID`! Therefore there are NAs from 2016 (included). Strangely, in 2021, there is no NAs anymore... In any case, I decided to keep only plots without disturbances (`NINCID = 0`), so I do not car about the origin (except between 2010 and 2015, since `NINCID` does not exist by that time)!
+- `MES_C13`: Started in 2016, so it is `NA` before. Up to 2018 (included), it was only measured for `VEGET = 0`, and then taken for all the trees.
+- `NINCID`: Nature of plot disturbance that affected/killed more than 5% of the living trees, measured from 2015. 0 = no disturbance, 1 = fire, 2 = dead, 3 = landslide, 4 = storm, 5 = other.
+- `ORI`: Origin of the tree, either seed/sprouting (2005--2006), or seed/sprouting/other (from 2007). I only keep seed origins (code 0), so that measured 'individuals' are not in competition with other parts, nor do they have a fully developed root system at small size.
+- `TETARD`: Replaces `FORME` from 2014 and up to 2018 and takes the value 1 for pollarded trees. Nothing has replaced this variable after 2018, so there are potential pollarded trees, although it is quite rare to meet them in forests!
 - `TIGE`: Taken only from 2005 and 2013.
+- `SFO`: Stand structure, from 2005 to 2013. I only remove the code 4 (coppice). Watch out, for SFO, the code 0 means it is an open forest, so there is no structure. Note that SFO is not taken for poplar groves. From 2014, look at `SVER`.
+- `SVER`: Stand structure, from 2014. I keep the stands rated X, 2, 4, 5, and 6, for ..., respectively.
+- `VEGET` and `VEGET5`: Described in @tip-veget.
+
+Here is a table recap the variables used and their units (unfortunately, sometimes more than one per variable!):
+
+```{r}
+variables = c("NINCID", "INCID", "SVER", "SFO", "DC", "PRELEV5", "CSA",
+	"OBSDATE", "OBSTOPO", "EXPO", "PENT2",
+	"VEGET", "VEGET5", "ORI", "TIGE", "FORME", "TETARD", "ACCI", "C13", "MES_C13")
+
+ls_units = unit_descr[variables, .(variable_name, definition, range_min, range_max, unit_name)] |>
+	setorder(variable_name)
+gt(ls_units) |>
+	tab_header(title = "Variables' units, definition and temporal application") |>
+	cols_label(
+		variable_name = "Variable",
+		unit_name = "Unit",
+		range_min = "Starts on",
+		range_max = "Stops on",
+		definition = "Definition") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)
+	) |> tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+```
+
+And here are the associated units:
+
+```{r}
+code_descr[ls_units[, unit_name], .(unit_name, code, definition)] |>
+	merge.data.table(ls_units[, .(unit_name, range_min, range_max)], by = "unit_name", all.x = TRUE) |>
+	gt() |>
+	tab_header(title = "Units' codes definition and temporal application") |>
+	cols_label(
+		unit_name = "Unit",
+		range_min = "Starts on",
+		range_max = "Stops on",
+		code = "Modality",
+		definition = "Definition") |>
+	tab_style(
+		locations = cells_column_labels(columns = everything()),
+		style = list(
+			cell_text(color = "#0F7BA2", weight = "bold")
+		)
+	) |> tab_options(
+		table.border.top.style = "none",
+		table.border.bottom.style = "none", 
+		heading.border.bottom.style = "none",
+		column_labels.border.top.style = "none",
+		table_body.hlines.style = "none") |>
+	opt_interactive(use_highlight = TRUE, use_pagination = FALSE)
+```
 
 :::
 
@@ -1537,6 +1649,69 @@ tree_dt_fr[(CAMPAGNE < 2014), .N, by = TIGE] # All the TIGE are provided up to 2
 rm_trees = tree_dt_fr[(CAMPAGNE < 2014) & ((TIGE == 5) | (TIGE == 7)), .(IDP, A)] |>
 	unique()
 
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# lolipoppo = copy(tree_dt_fr)
+# tree_dt_fr = copy(lolipoppo)
+
+## Keep undisturbed plots
+# Using INCID up to 2014 (included) as NINCID is created in 2015
+if (tree_dt_fr[(VISITE == 1) & is.na(INCID), min(CAMPAGNE)] < 2015)
+	stop("There are NAs before 2015 in INCID, but I assumed there was none!")
+
+rm_trees = tree_dt_fr[(VISITE == 1) & (CAMPAGNE < 2015) & (INCID != 0), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# Using NINCID from 2015
+if (tree_dt_fr[is.na(NINCID) & (VISITE == 1) & (CAMPAGNE > 2014), .N] != 0)
+	stop("There are NAs after 2015 in NINCID, but I assumed there was none!")
+
+rm_trees = tree_dt_fr[(VISITE == 1) & (CAMPAGNE > 2014) & (NINCID != 0), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# Using DC (Details on cutting, 0 = no cut, 9 = sporadic cut---from 2008 to 2014, 4 = < 15% cut, from 2015)
+tree_dt_fr[, .N, by = DC]
+if (tree_dt_fr[, any(is.na(DC))])
+	stop("There are NAs in DC, but I assumed there was none!")
+
+# --- Before 2007
+rm_trees = tree_dt_fr[(CAMPAGNE < 2008) & (DC != 0), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# --- Between 2008 and 2014
+rm_trees = tree_dt_fr[(2007 < CAMPAGNE) & (CAMPAGNE < 2015) & (DC != 0) & (DC != 9), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# --- From 2015
+rm_trees = tree_dt_fr[(2014 < CAMPAGNE) & (DC != 0) & (DC != 4), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+## Remove trees from coppice
+# Using SFO, up to 2013 included.
+if (tree_dt_fr[(CAMPAGNE < 2014) & (is.na(SFO)), unique(CSA)] != "5")
+	stop("I assumed that NAs in SFO were only in poplar grove <CSA = 5>, but it seems to not be the case!")
+
+rm_trees = tree_dt_fr[(CAMPAGNE < 2014) & (SFO == 4), .(IDP, A)] |>
+	unique()
+tree_dt_fr = tree_dt_fr[!rm_trees]
+
+# Using SVER, from 2014]
+if (tree_dt_fr[(CAMPAGNE < 2014) & (is.na(SFO)), unique(CSA)] != "5")
+	stop("I assumed that NAs in SFO were only in poplar grove <CSA = 5>, but it seems to not be the case!")
+
+
+bool = tree_dt_fr[(2013 < CAMPAGNE) & (VISITE == 1) & (CSA != 5) & (CSA != 3), any(is.na(SVER) | SVER == "")]
+if (bool)
+	stop("I assumed that SVER is always provided at first visit on CSA != 3 or 5 at first census")
+
+rm_trees = tree_dt_fr[(2013 < CAMPAGNE) & (VISITE == 1) & (CSA != 5) & (CSA != 3) & ((SVER == 0) | SVER == 3),
+	.(IDP, A)] |>
+	unique()
 tree_dt_fr = tree_dt_fr[!rm_trees]
 
 ## Keep trees that still have two records after all this filtering
@@ -1689,7 +1864,6 @@ europe = vect("~/work/database/shapefile/NUTS_RG_10M_2024_3035.shp/NUTS_RG_10M_2
 andorre = vect("~/work/database/shapefile/europe/france/andorre/ad.shp") |>
 	aggregate() |>
 	project("EPSG:3035")
-
 
 # Colours "old map style"
 parchment = "#F1E6CE"
